@@ -1,6 +1,7 @@
 import pytest
 
 from controller.factory.requirements import RequirementIn, lint, parse_ref, parse_seed
+from controller.factory.service import ARCHIVED_V1_REQUIREMENTS as SEED_V1
 from controller.factory.service import SEED_PATH, FactoryError
 
 from .conftest import AGENT, HUMAN
@@ -70,16 +71,17 @@ def test_unapproved_requirement_cannot_be_pinned(factory):
 
 @pytest.mark.req("REQ-FAC-003")
 def test_seed_file_is_valid_and_imported_once(factory):
-    _, reqs = parse_seed(SEED_PATH.read_text())
+    assert parse_seed(SEED_PATH.read_text())[0] == "software-factory"   # live seed (may be empty)
+    _, reqs = parse_seed(SEED_V1.read_text())
     assert len(reqs) >= 20 and all(r.id.startswith("REQ-FAC-") for r in reqs)
     assert all(not lint(r) for r in reqs), [(r.id, lint(r)) for r in reqs if lint(r)]
     with factory.db.tx() as conn:
-        first = factory._seed(conn, SEED_PATH)
+        first = factory._seed(conn, SEED_V1)
     assert len(first) == len(reqs)
     factory.save_requirement(HUMAN, RequirementIn.model_validate(
         {**reqs[0].model_dump(), "title": "edited by a human"}), "software-factory")
     with factory.db.tx() as conn:
-        assert factory._seed(conn, SEED_PATH) == []
+        assert factory._seed(conn, SEED_V1) == []
     assert factory.requirement_versions(reqs[0].id)[0]["title"] == "edited by a human"
     assert {r["status"] for r in factory.requirements()} == {"DRAFT"}
 

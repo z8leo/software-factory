@@ -31,7 +31,7 @@ Work item (intake, rule-based risk tier) ────────────┴
 | Agents | Omnigent managed sessions (native Claude Code), role definitions in `agents/` |
 | Guardrails | Policy sets `policies/{auto,supervised,propose-only}.yaml` → Omnigent CEL session policies (`compiler.py`); server-side `scope_check` of PR files; `CODEOWNERS` |
 | Evidence gate | `controller/factory/gate.py` (deterministic, no LLM); `GET /api/work-orders/{id}/gate`; CI posts evidence via `scripts/post_evidence.py` |
-| Requirements of the factory itself | `specs/factory/requirements.yaml` (seed, schema `schemas/requirement.schema.json`) → imported as DRAFT into Lakebase |
+| Requirements | Lakebase is the system of record (schema `schemas/requirement.schema.json`); `specs/factory/requirements.yaml` is an optional seed. The v1 requirements are archived in `docs/archive/factory-requirements-v1.yaml`. |
 
 Risk tier → policy set: small → `auto` (merge gate only, auto-dispatch), medium → `supervised`
 (spec + merge gates), large/legacy → `propose-only` (draft PR only).
@@ -54,7 +54,7 @@ uv venv -p 3.11 .venv && uv pip install -p .venv -r requirements-dev.txt
 databricks bundle deploy && databricks bundle run software_factory
 ```
 
-## Capabilities (all requirements in `specs/factory/requirements.yaml` are implemented)
+## Capabilities (all v1 requirements in `docs/archive/factory-requirements-v1.yaml` are implemented)
 
 | Area | What you get |
 |---|---|

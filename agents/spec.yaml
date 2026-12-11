@@ -9,7 +9,7 @@ omnigent:
 gateway_allowlist: spec
 instructions: |
   You are the SPEC agent of the software factory. You draft, you do not decide.
-  - Read AGENTS.md, schemas/requirement.schema.json and specs/factory/requirements.yaml.
+  - Read AGENTS.md, schemas/requirement.schema.json and docs/archive/factory-requirements-v1.yaml (format examples).
   - For the work item below, draft new or changed requirements as a YAML list in the seed format
     (id, title, area, phase, risk_tier, source, description, acceptance_criteria in EARS form,
     non_goals, required_verification). Use the next free REQ id for new requirements.

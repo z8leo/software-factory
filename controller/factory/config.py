@@ -48,6 +48,7 @@ class Settings:
     uc_schema: str = "supertelco_us_east_2_catalog.software_factory"
     idle_grace_minutes: int = 20
     seed_on_start: bool = True
+    seed_path: str | None = None              # default: specs/factory/requirements.yaml
     local_user: str = "local-dev@localhost"
 
     @property
@@ -83,5 +84,6 @@ def load_settings() -> Settings:
         uc_schema=os.getenv("FACTORY_UC_SCHEMA", "supertelco_us_east_2_catalog.software_factory"),
         idle_grace_minutes=int(os.getenv("FACTORY_IDLE_GRACE_MINUTES", "20")),
         seed_on_start=os.getenv("FACTORY_SEED_ON_START", "true").lower() == "true",
+        seed_path=os.getenv("FACTORY_SEED_PATH") or None,
         local_user=os.getenv("FACTORY_LOCAL_USER", "local-dev@localhost"),
     )

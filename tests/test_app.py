@@ -15,6 +15,7 @@ H = {"X-Forwarded-Email": "alice@example.com"}
 def client(pg_url):
     schema = f"app_{uuid.uuid4().hex[:8]}"
     os.environ.update(FACTORY_PG_URL=pg_url, FACTORY_DB_SCHEMA=schema, FACTORY_SEED_ON_START="true",
+                      FACTORY_SEED_PATH=str(__import__("controller.factory.service", fromlist=["x"]).ARCHIVED_V1_REQUIREMENTS),
                       DATABRICKS_HOST="https://example.cloud.databricks.com",
                       FACTORY_AGENT_IDENTITIES="builder@agents")
     import controller.app as app_mod

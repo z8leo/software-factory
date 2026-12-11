@@ -34,6 +34,7 @@ _log = logging.getLogger(__name__)
 CONTROLLER = "factory-controller"
 RECONCILER = "factory-reconciler"
 SEED_PATH = REPO_ROOT / "specs" / "factory" / "requirements.yaml"
+ARCHIVED_V1_REQUIREMENTS = REPO_ROOT / "docs" / "archive" / "factory-requirements-v1.yaml"
 MIN_DESCRIPTION = 20  # small items without requirements: the description is the whole spec
 _PROJECT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,62}$")
 _PROJECT_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
@@ -123,7 +124,8 @@ class Factory:
         granted = self._grant_roles()
         with self.db.tx() as conn:
             self._ensure_self_project(conn)
-            seeded = self._seed(conn, SEED_PATH) if self.s.seed_on_start and SEED_PATH.exists() else []
+            seed = Path(self.s.seed_path) if self.s.seed_path else SEED_PATH
+            seeded = self._seed(conn, seed) if self.s.seed_on_start and seed.exists() else []
         return {"migrations": applied, "seeded": len(seeded), "granted": granted}
 
     def _grant_roles(self) -> list[str]:
@@ -165,7 +167,7 @@ class Factory:
                 "description, acceptance_criteria, non_goals, constraints, required_verification, depends_on, "
                 "source, status, author) VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'DRAFT', %s) "
                 "ON CONFLICT (id, version) DO NOTHING",
-                self._req_params(r, product, f"seed:{path.relative_to(REPO_ROOT)}"))
+                self._req_params(r, product, f"seed:{path.resolve().relative_to(REPO_ROOT)}"))
             # Only seed ids that have no version at all.
             if cur.rowcount:
                 inserted.append(r.id)
