@@ -33,12 +33,16 @@ class FakeOmnigent:
         self.policies: dict[str, list[dict]] = {}
         self.calls: list[str] = []
         self.fail_create: Exception | None = None
+        self.visible_projects: set | None = None     # None = every project id is accepted
         self._ids = itertools.count(1)
 
     def create_session(self, **kw) -> dict:
         self.calls.append("create")
         if self.fail_create:
             raise self.fail_create
+        if self.visible_projects is not None and kw.get("project_id") and kw["project_id"] not in self.visible_projects:
+            from controller.factory.omnigent import OmnigentError
+            raise OmnigentError("Omnigent POST /v1/sessions → 404: Project not found")
         sid = f"s{next(self._ids)}"
         self.sessions[sid] = {"id": sid, "status": "running", "updated_at": time.time(), "items": [],
                               "create": kw, "total_cost_usd": 0.0}

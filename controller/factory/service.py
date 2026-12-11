@@ -103,9 +103,8 @@ class Factory:
                 _log.warning("grant to %s failed: %s", role, exc)
         with self.db.tx() as conn:
             pid = self.s.self_project_id
-            if conn.execute(f"INSERT INTO {self.t('project')} (id, name, omnigent_project_id, created_by) VALUES "
-                            "(%s, 'Software Factory', %s, %s) ON CONFLICT (id) DO NOTHING",
-                            (pid, self.s.omnigent_project_id, CONTROLLER)).rowcount:
+            if conn.execute(f"INSERT INTO {self.t('project')} (id, name, created_by) VALUES "
+                            "(%s, 'Software Factory', %s) ON CONFLICT (id) DO NOTHING", (pid, CONTROLLER)).rowcount:
                 conn.execute(f"INSERT INTO {self.t('project_repo')} (project_id, name, repo_url, default_branch, "
                              "created_by) VALUES (%s, %s, %s, %s, %s)",
                              (pid, repo_dir_name(self.s.self_repo_url), self.s.self_repo_url,
@@ -405,7 +404,7 @@ class Factory:
         cfg = agent_config(role)
         sid = None
         try:
-            created = self.omnigent.create_session(
+            created = self._create_session(
                 agent_id=BUILTIN_AGENTS.get(cfg["agent"], cfg["agent"]), title=f"{change_id} · {role}",
                 repo_workspaces=workspaces, project_id=project.get("omnigent_project_id") or self.s.omnigent_project_id,
                 labels={"factory.change": change_id, "factory.role": role, "factory.project": project["id"]},
@@ -438,6 +437,28 @@ class Factory:
             if Stage(ch["stage"]) == Stage.INTENT:
                 self._transition(conn, ch, Stage.REQUIREMENTS, CONTROLLER)
         return {"session_id": sid}
+
+    def _create_session(self, **kw) -> dict:
+        """Create the Omnigent session; an Omnigent project the agents' identity can't see is skipped."""
+        try:
+            return self.omnigent.create_session(**kw)
+        except OmnigentError as exc:
+            if kw.get("project_id") and "project not found" in str(exc).lower():
+                _log.warning("Omnigent project %s is not visible to the agents' identity; creating without it",
+                             kw["project_id"])
+                return self.omnigent.create_session(**{**kw, "project_id": None})
+            raise
+
+    def _may_restart(self, change_id: str, role: str, ch: dict) -> bool:
+        """Start failures are retried automatically (max 3 attempts, 60 s apart); other blocks need a human."""
+        if not ch["blocked_reason"]:
+            return True
+        if not ch["blocked_reason"].startswith("could not start"):
+            return False
+        with self.db.tx() as conn:
+            row = conn.execute(f"SELECT count(*) AS n, max(updated_at) AS last FROM {self.t('agent_session')} "
+                               "WHERE change_id = %s AND role = %s AND status = 'FAILED'", (change_id, role)).fetchone()
+        return row["n"] < 3 and (row["last"] is None or (_now() - row["last"]).total_seconds() > 60)
 
     def _poll(self, sess: dict) -> dict | None:
         try:
@@ -502,7 +523,7 @@ class Factory:
         ch = self.change(change_id)
         sess = self._session_for(change_id, "requirements")
         if sess is None:
-            if not ch["blocked_reason"] and Stage(ch["stage"]) != Stage.SIGN_OFF:
+            if Stage(ch["stage"]) != Stage.SIGN_OFF and self._may_restart(change_id, "requirements", ch):
                 self._start_session(change_id, "requirements")
             return
         if sess["status"] != "ACTIVE":
@@ -526,7 +547,7 @@ class Factory:
         ch = self.change(change_id)
         sess = self._session_for(change_id, "build")
         if sess is None:
-            if not ch["blocked_reason"]:
+            if self._may_restart(change_id, "build", ch):
                 self._start_session(change_id, "build")
             return
         if sess["status"] != "ACTIVE":

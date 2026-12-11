@@ -7,8 +7,6 @@ bundle:
 variables:
   lakebase_project:
     default: software-factory
-  omnigent_project_id:
-    default: 2aec8b96ca6542408d069a4c0ce0df9b
 
 sync:
   exclude:
@@ -29,8 +27,6 @@ resources:
             value: "sdlc"
           - name: FACTORY_LAKEBASE_ENDPOINT
             value: "projects/software-factory/branches/production/endpoints/primary"
-          - name: FACTORY_OMNIGENT_PROJECT_ID
-            value: "${var.omnigent_project_id}"
           - name: FACTORY_SELF_REPO_URL
             value: "https://github.com/z8leo/software-factory"
           - name: FACTORY_GITHUB_SECRET_SCOPE

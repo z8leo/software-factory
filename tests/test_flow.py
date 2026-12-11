@@ -169,6 +169,32 @@ def test_idle_build_without_pr_blocks_and_retry_restarts(factory, omnigent, gith
     assert [s["status"] for s in factory.sessions(cid) if s["role"] == "build"] == ["ABANDONED", "ACTIVE"]
 
 
+def test_invisible_omnigent_project_is_skipped(factory, omnigent):
+    omnigent.visible_projects = set()          # the agents' identity sees no project
+    cid = start(factory)
+    assert factory.change(cid)["stage"] == "REQUIREMENTS"
+    assert omnigent.sessions["s1"]["create"]["project_id"] is None
+
+
+def test_start_failures_retry_automatically_then_need_a_human(factory, omnigent):
+    from controller.factory.omnigent import OmnigentError
+    omnigent.fail_create = OmnigentError("503 busy")
+    cid = start(factory)
+    with factory.db.tx() as conn:   # pretend the failure was a while ago
+        conn.execute(f"UPDATE {factory.t('agent_session')} SET updated_at = now() - interval '5 minutes'")
+    omnigent.fail_create = None
+    factory.tick()
+    assert factory.change(cid)["stage"] == "REQUIREMENTS" and factory.change(cid)["blocked_reason"] is None
+    omnigent.fail_create = OmnigentError("503 busy")
+    cid2 = start(factory)
+    for _ in range(3):
+        with factory.db.tx() as conn:
+            conn.execute(f"UPDATE {factory.t('agent_session')} SET updated_at = now() - interval '5 minutes'")
+        factory.tick()
+    assert len([s for s in factory.sessions(cid2) if s["status"] == "FAILED"]) == 3   # gives up after 3
+    assert factory.change(cid2)["stage"] == "INTENT" and "could not start" in factory.change(cid2)["blocked_reason"]
+
+
 def test_agent_start_failure_is_retried_by_the_loop(factory, omnigent):
     from controller.factory.omnigent import OmnigentError
     omnigent.fail_create = OmnigentError("503")
