@@ -93,6 +93,12 @@ async def lifespan(app: FastAPI):
         _log.exception("bootstrap failed")
         _state["bootstrap_error"] = str(exc)
     _state["factory"] = f
+    try:  # record the agents' GitHub setup in the audit log (never the token)
+        with f.db.tx() as conn:
+            f._event(conn, "startup", "factory", payload={"github": git_note, "git_credential_id": cred_id,
+                                                          "token_present": bool(token)})
+    except Exception:  # noqa: BLE001
+        _log.exception("startup event failed")
     stop = threading.Event()
     if settings.scheduler and not settings.pg_url:
         threading.Thread(target=_scheduler, args=(stop,), daemon=True, name="factory-scheduler").start()
