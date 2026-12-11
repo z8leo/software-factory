@@ -437,6 +437,63 @@ requirements:
         text: WHEN a user opens a work order THE SYSTEM SHALL show its compiled spec, policies, allowed next actions, Omnigent session link, PR link, evidence and gate result.
     required_verification: [unit_test]
 
+  # ── Projects (requested 2026-12-11) ──────────────────────────────────────
+  - id: REQ-FAC-110
+    title: Projects with one or more Git repositories
+    area: projects
+    phase: 1
+    risk_tier: large
+    depends_on: [REQ-FAC-030, REQ-FAC-031, REQ-FAC-041, REQ-FAC-092]
+    source: user request 2026-12-11 (Leonhard Zacharias)
+    description: >-
+      Today a "product" has exactly one repository. Users work in projects that span several
+      repositories (e.g. app + pipelines + infra). A project becomes the unit that owns
+      requirements, work items and work orders, and has one or more Git repositories attached.
+      Omnigent managed sessions can clone several repositories into one sandbox.
+    acceptance_criteria:
+      - id: AC1
+        text: WHEN a user creates a project THE SYSTEM SHALL require a unique project key, a name and at least one Git repository with URL, default branch and optional Git credential id.
+      - id: AC2
+        text: WHEN a user adds, edits or removes a repository of a project THE SYSTEM SHALL record the change as an event, and IF the removal would leave the project without a repository THEN THE SYSTEM SHALL reject it.
+      - id: AC3
+        text: WHEN the migration to projects runs THE SYSTEM SHALL convert every existing product into a project with its repository and keep all existing requirements, work items and work orders linked to it.
+      - id: AC4
+        text: WHEN a work order is compiled THE SYSTEM SHALL record which of the project's repositories it targets (default all) and compile paths and policies for each target repository.
+      - id: AC5
+        text: WHEN a work order with several target repositories is dispatched THE SYSTEM SHALL start one Omnigent sandbox session with all target repositories cloned and use branch wo/<WO-id> in each of them.
+      - id: AC6
+        text: WHEN the run monitor checks a multi-repository work order THE SYSTEM SHALL track one pull request per target repository, and the evidence gate SHALL pass only if every target repository has passing evidence and a passing scope check.
+      - id: AC7
+        text: WHERE a project is linked to an Omnigent project THE SYSTEM SHALL file the project's agent sessions in that Omnigent project.
+    non_goals:
+      - Work orders spanning several projects.
+      - Per-project access control (all console users see all projects for now).
+      - Git providers other than GitHub.
+    constraints:
+      - Existing requirement, work item and work order ids stay unchanged.
+      - The 'software-factory' project remains the factory itself (REQ-FAC-092).
+    required_verification: [unit_test, integration_test]
+
+  - id: REQ-FAC-111
+    title: Switch between projects in the console
+    area: ui
+    phase: 1
+    risk_tier: medium
+    depends_on: [REQ-FAC-110]
+    source: user request 2026-12-11 (Leonhard Zacharias)
+    acceptance_criteria:
+      - id: AC1
+        text: THE SYSTEM SHALL show a project switcher on every page that lists all projects and an "All projects" option.
+      - id: AC2
+        text: WHEN a user selects a project THE SYSTEM SHALL scope the console, requirements, work items, work orders and audit log to that project and remember the selection for that user's next visit.
+      - id: AC3
+        text: WHEN a user creates a requirement or work item THE SYSTEM SHALL default it to the selected project.
+      - id: AC4
+        text: WHEN a user creates a requirement in a project THE SYSTEM SHALL propose the next id with that project's key (REQ-<KEY>-NNN).
+      - id: AC5
+        text: WHEN a user opens a link to an item of another project THE SYSTEM SHALL show the item and switch the selected project to the item's project.
+    required_verification: [unit_test]
+
   # ── Phase 3 backlog ──────────────────────────────────────────────────────
   - id: REQ-FAC-100
     title: Requirements read-only MCP for agents
