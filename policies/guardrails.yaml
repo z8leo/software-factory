@@ -1,0 +1,23 @@
+# Factory-as-code: the Omnigent session policies every agent gets (human-owned; agents cannot edit this).
+# Compiled to CEL by controller/factory/policies.py and attached before the agent's first message.
+
+# Never writable by any agent (deny wins over allow).
+guardrail_paths:
+  - AGENTS.md
+  - "**/AGENTS.md"
+  - CODEOWNERS
+  - ".github/**"
+  - "policies/**"
+  - "agents/**"
+
+roles:
+  requirements:
+    # The requirements agent may only write its own change's spec directory.
+    allow: ["specs/{change_id}/**"]
+    deny: []
+    budget_usd: 5
+  build:
+    # The build agent may change anything except guardrails and the signed specs.
+    allow: ["**"]
+    deny: ["specs/**"]
+    budget_usd: 25

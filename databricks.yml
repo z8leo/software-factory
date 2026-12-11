@@ -1,5 +1,6 @@
-# Declarative Automation Bundle for the software factory control plane.
-#   databricks bundle validate && databricks bundle deploy && databricks bundle run software_factory
+# Declarative Automation Bundle for the software factory (one app; no jobs — the app runs its own loop).
+# Released by CI (.github/workflows/release.yml) on every push to main; locally:
+#   databricks bundle deploy && databricks bundle run software_factory
 bundle:
   name: software-factory
 
@@ -8,9 +9,6 @@ variables:
     default: software-factory
   omnigent_project_id:
     default: 2aec8b96ca6542408d069a4c0ce0df9b
-  app_sp_client_id:
-    description: Service principal of the software-factory app (databricks apps get software-factory)
-    default: 2a016a51-f14e-47c9-b3b7-d896700e3456
 
 sync:
   exclude:
@@ -22,29 +20,23 @@ resources:
   apps:
     software_factory:
       name: software-factory
-      description: "AI software factory controller: requirements, work orders, dispatch to Omnigent sandboxes, evidence gate"
+      description: "Software factory: SDLC board that orchestrates requirements and build agents in Omnigent sandboxes"
       source_code_path: .
-      config:  # app runtime config (replaces app.yaml)
+      config:
         command: ["uvicorn", "controller.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
         env:
           - name: FACTORY_DB_SCHEMA
-            value: "factory"
+            value: "sdlc"
           - name: FACTORY_LAKEBASE_ENDPOINT
             value: "projects/software-factory/branches/production/endpoints/primary"
           - name: FACTORY_OMNIGENT_PROJECT_ID
-            value: "2aec8b96ca6542408d069a4c0ce0df9b"
-          - name: FACTORY_DISPATCH_AUTH
-            value: "job"
+            value: "${var.omnigent_project_id}"
           - name: FACTORY_SELF_REPO_URL
             value: "https://github.com/z8leo/software-factory"
-          - name: FACTORY_SELF_DEFAULT_BRANCH
-            value: "main"
-          - name: FACTORY_DB_GRANT_ROLES
-            value: "leonhard.zacharias@databricks.com"
-          - name: FACTORY_UC_SCHEMA
-            value: "supertelco_us_east_2_catalog.software_factory"
-          - name: FACTORY_RECONCILE_JOB_ID
-            value: "${resources.jobs.factory_reconcile.id}"
+          - name: FACTORY_GITHUB_SECRET_SCOPE
+            value: "software-factory"
+          - name: FACTORY_TICK_SECONDS
+            value: "30"
       user_api_scopes:
         - sql
       resources:
@@ -57,47 +49,10 @@ resources:
         - level: CAN_USE
           group_name: users
 
-  jobs:
-    factory_reconcile:
-      name: software-factory-reconcile
-      description: "Reconciliation loop (concept §8.3): monitor in-flight work orders, auto-dispatch 'auto' work orders, apply the evidence gate."
-      schedule:
-        quartz_cron_expression: "0 */15 * * * ?"
-        timezone_id: UTC
-        pause_status: UNPAUSED
-      max_concurrent_runs: 1
-      permissions:
-        - level: CAN_MANAGE_RUN        # the app may trigger (not edit) the dispatcher job
-          service_principal_name: ${var.app_sp_client_id}
-      queue:
-        enabled: true
-      tasks:
-        - task_key: reconcile
-          spark_python_task:
-            python_file: ./jobs/reconcile.py
-            parameters:
-              - --lakebase-endpoint
-              - projects/${var.lakebase_project}/branches/production/endpoints/primary
-              - --omnigent-project-id
-              - ${var.omnigent_project_id}
-          environment_key: default
-      environments:
-        - environment_key: default
-          spec:
-            environment_version: "4"
-            dependencies:
-              - psycopg[binary]>=3.2
-              - psycopg-pool>=3.2
-              - pyyaml>=6.0
-              - httpx>=0.27
-              - databricks-sdk>=0.81
-              - pydantic>=2.7
-
 targets:
-  # One shared deployment in supertelco-fevm; the factory improves itself through PRs to this repo.
-  # (No `mode: development`: it would pause the reconcile schedule and prefix resource names.)
   supertelco:
     default: true
     workspace:
       host: https://fevm-supertelco-us-east-2.cloud.databricks.com
-      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+      # Identity-independent, access-restricted state so the CI release (a service principal) deploys the same app.
+      root_path: /Workspace/software-factory/.bundle/${bundle.target}

@@ -1,5 +1,7 @@
 """Minimal Omnigent REST client (D3, concept §8.2 (3)/(4)).
 
+The factory app calls Omnigent as its own service principal (the agents' identity).
+
 Endpoints (Databricks-managed Omnigent, base ``https://<workspace>/api/2.0/omnigent``):
   POST /v1/sessions                          create a session (host_type=managed → Databricks Sandbox)
   POST /v1/sessions/{id}/policies            attach a CEL session policy
@@ -10,13 +12,12 @@ Endpoints (Databricks-managed Omnigent, base ``https://<workspace>/api/2.0/omnig
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from typing import Protocol
 
 import httpx
 
-from .compiler import CEL_HANDLER
+from .policies import CEL_HANDLER
 
 
 class OmnigentError(RuntimeError):
@@ -100,23 +101,23 @@ class OmnigentClient:
             return {"status": None, "ok": False, "detail": str(exc)[:300]}
 
 
-_VERDICT_RE = re.compile(r"VERDICT:\s*`?\s*(approve|request_changes)\b", re.IGNORECASE)
+def chat_messages(session: dict) -> list[dict]:
+    """Human/agent chat turns from a session snapshot's ``items`` (tool calls are left out)."""
+    out = []
+    for item in session.get("items") or []:
+        data = item.get("data") or {}
+        if item.get("type") != "message" or data.get("role") not in ("user", "assistant"):
+            continue
+        parts = [c.get("text", "") for c in data.get("content") or [] if isinstance(c, dict)]
+        text = "\n".join(p for p in parts if p).strip()
+        if text:
+            out.append({"role": data["role"], "text": text, "ts": item.get("created_at"), "id": item.get("id")})
+    return out
 
 
 def last_assistant_text(session: dict) -> str | None:
-    """Text of the session's latest assistant message (from the snapshot's ``items``)."""
-    for item in reversed(session.get("items") or []):
-        data = item.get("data") or {}
-        if item.get("type") == "message" and data.get("role") == "assistant":
-            parts = [c.get("text", "") for c in data.get("content") or [] if isinstance(c, dict)]
-            return "\n".join(p for p in parts if p)
-    return None
-
-
-def parse_verdict(text: str | None) -> str | None:
-    """The reviewer's last ``VERDICT: approve|request_changes`` line, if any."""
-    found = _VERDICT_RE.findall(text or "")
-    return found[-1].lower() if found else None
+    msgs = [m for m in chat_messages(session) if m["role"] == "assistant"]
+    return msgs[-1]["text"] if msgs else None
 
 
 def session_url(databricks_host: str | None, session_id: str | None) -> str | None:

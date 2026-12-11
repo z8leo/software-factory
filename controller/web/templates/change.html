@@ -1,0 +1,79 @@
+{% extends "base.html" %}{% from "_macros.html" import chip, ts %}
+{% block content %}
+<div class="actions" style="justify-content:space-between">
+  <h1>{{ ch.id }} · {{ ch.title }}</h1>
+  <div class="actions">
+    <form method="post" action="/changes/{{ ch.id }}/retry"><button title="Start a fresh agent session for the current stage">↻ Restart agent</button></form>
+    {% if ch.stage not in ['DONE','CANCELLED'] %}<form method="post" action="/changes/{{ ch.id }}/cancel" onsubmit="return confirm('Cancel {{ ch.id }}?')"><button class="danger">Cancel</button></form>{% endif %}
+  </div>
+</div>
+<div class="pipeline">{% set ns = namespace(seen=false) %}{% for s in stages %}{% if s == ch.stage %}{% set ns.seen = true %}<span class="step now">{{ LABELS[s] }}</span>{% elif not ns.seen and ch.stage in stages %}<span class="step done">{{ LABELS[s] }}</span>{% else %}<span class="step">{{ LABELS[s] }}</span>{% endif %}{% endfor %}{% if ch.stage == 'CANCELLED' %}<span class="chip s-CANCELLED">CANCELLED</span>{% endif %}</div>
+{% if ch.blocked_reason %}<div class="flash err">⚠ {{ ch.blocked_reason }} — answer in the chat or restart the agent.</div>{% endif %}
+
+<div class="grid g2">
+  <div class="card chat">
+    <h2 style="margin-top:0">Conversation {% if chat_role %}<span class="muted small">with the {{ chat_role }} agent</span>{% endif %}</h2>
+    <div id="msgs" class="msgs"><div class="muted small">loading…</div></div>
+    {% if chat_role %}
+    <form id="chatform" method="post" action="/changes/{{ ch.id }}/messages" class="chatbox">
+      <textarea name="text" rows="2" placeholder="Answer the agent, add detail, or ask for changes…" required></textarea>
+      <button class="primary">Send</button>
+    </form>{% endif %}
+    <p class="small muted">The transcript lives in the agent's Omnigent session; the factory only relays it.</p>
+  </div>
+  <div>
+    {% if ch.stage in ['REQUIREMENTS','SIGN_OFF','BUILD','REVIEW','RELEASE','DONE'] %}
+    <div class="card">
+      <h2 style="margin-top:0">Spec <span class="muted small mono">{{ ch.spec_path }}</span></h2>
+      {% if spec %}<p class="small"><a href="{{ spec.html_url }}" target="_blank">open in GitHub ({{ ch.branch }})</a></p><pre class="spec">{{ spec.text }}</pre>
+      {% else %}<p class="muted small">Not written yet — the requirements agent commits it to <code>{{ ch.branch }}</code> when the intent is clear.</p>{% endif %}
+      {% if ch.stage == 'SIGN_OFF' %}
+      <form method="post" action="/changes/{{ ch.id }}/signoff" class="actions">
+        <input type="text" name="comment" placeholder="comment (optional)" style="flex:1">
+        <button class="primary">✔ Sign off spec</button></form>
+      <p class="small muted">Signing off freezes the spec at the current commit and starts the build agent. To change it, write in the chat instead.</p>
+      {% elif ch.signed_off_by %}<p class="small">✔ Signed off by <b>{{ ch.signed_off_by }}</b> {{ ts(ch.signed_off_at) }} at <span class="mono">{{ (ch.spec_commit or '')[:8] }}</span></p>{% endif %}
+    </div>{% endif %}
+    {% if ch.prs %}
+    <div class="card">
+      <h2 style="margin-top:0">Review gate {% if ch.gate.ok %}<span class="chip s-ok">green</span>{% else %}<span class="chip s-bad">blocked</span>{% endif %}</h2>
+      <ul class="tight small">{% for p in ch.prs %}<li><a href="{{ p.url }}" target="_blank">{{ p.repo }}#{{ p.number }}</a> {{ 'merged' if p.merged else p.state }}</li>{% endfor %}</ul>
+      <table class="small">{% for c in ch.gate.checks or [] %}<tr><td>{{ '✔' if c.ok else '✖' }}</td><td>{{ c.name }}</td><td class="muted">{{ c.detail }}</td></tr>{% endfor %}</table>
+      <p class="small muted">Posted to GitHub as commit status <code>factory/gate</code>. A human merges; the release then runs in CI{% if ch.release_run_url %} — <a href="{{ ch.release_run_url }}" target="_blank">release run</a>{% endif %}.</p>
+    </div>{% endif %}
+    <div class="card"><h2 style="margin-top:0">Agents</h2>
+      <table class="small"><tr><th>Role</th><th>Status</th><th>Agent</th><th>Cost</th><th>Session</th></tr>
+      {% for s in sessions %}<tr><td>{{ s.role }}</td><td>{{ chip(s.status) }}</td><td>{{ s.agent_status or '' }}</td><td>{% if s.cost_usd is not none %}${{ s.cost_usd }}{% endif %}</td><td class="mono">{{ s.omnigent_session_id or '' }}{% if s.error %}<br><span class="warn">{{ s.error[:160] }}</span>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="muted">none yet</td></tr>{% endfor %}</table>
+      <p class="small muted">Branch <span class="mono">{{ ch.branch }}</span> · repositories: {% for r in project.repos %}{{ r.name }}{{ ', ' if not loop.last }}{% endfor %}</p>
+    </div>
+    <div class="card"><h2 style="margin-top:0">History</h2>
+      <ul class="tight small">{% for e in events %}<li>{{ ts(e.ts) }} <b>{{ e.kind }}</b>{% if e.to_stage %} {{ e.from_stage or '' }} → {{ e.to_stage }}{% endif %} · {{ e.actor }}</li>{% endfor %}</ul></div>
+  </div>
+</div>
+<script>
+const box = document.getElementById('msgs');
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+let last = '';
+async function load(){
+  try {
+    const r = await fetch('/changes/{{ ch.id }}/chat.json'); const d = await r.json();
+    let html = d.messages.map(m => `<div class="msg ${m.who}"><div class="who">${m.who === 'agent' ? m.agent + ' agent' : m.who}</div><div class="txt">${esc(m.text)}</div></div>`).join('');
+    const working = d.sessions.some(s => s.status === 'ACTIVE' && s.agent_status === 'running') || d.pending;
+    if (!d.messages.length) html = '<div class="muted small">The agent is starting in a sandbox…</div>';
+    if (working) html += '<div class="msg agent typing"><div class="txt">…working</div></div>';
+    if (html !== last) { box.innerHTML = html; box.scrollTop = box.scrollHeight; last = html; }
+    if (d.stage !== '{{ ch.stage }}') location.reload();
+  } catch(e) {}
+}
+load(); setInterval(load, 4000);
+const form = document.getElementById('chatform');
+if (form) form.addEventListener('submit', async (e) => {
+  e.preventDefault(); const t = form.text.value.trim(); if (!t) return;
+  form.text.value = ''; box.insertAdjacentHTML('beforeend', `<div class="msg human"><div class="who">you</div><div class="txt">${esc(t)}</div></div>`);
+  box.scrollTop = box.scrollHeight;
+  await fetch(form.action, {method:'POST', headers:{'Accept':'application/json'}, body:new URLSearchParams({text:t})});
+  setTimeout(load, 1500);
+});
+</script>
+{% endblock %}

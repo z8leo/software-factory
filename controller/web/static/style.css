@@ -35,3 +35,25 @@ button:hover { filter:brightness(.96) } .actions { display:flex; flex-wrap:wrap;
 .kv { display:grid; grid-template-columns:160px 1fr; gap:4px 12px } .kv div:nth-child(odd) { color:var(--muted) }
 details summary { cursor:pointer; color:var(--blue) }
 header .switcher select { width:auto; padding:4px 8px; background:#2a3038; color:#fff; border-color:#3c444e; font-size:13px }
+/* board */
+.intent label { font-size:14px; color:var(--ink); margin-top:0 }
+.intent-row { display:flex; gap:10px } .intent-row textarea { flex:1; font-family:inherit; font-size:14px; min-height:56px }
+.intent-side { display:flex; flex-direction:column; gap:6px; width:200px }
+.board { display:grid; grid-template-columns:repeat(7, minmax(150px, 1fr)); gap:10px; align-items:start; overflow-x:auto }
+.col { background:#eceef1; border-radius:8px; padding:8px; min-height:200px }
+.col h3 { margin:2px 4px 8px; font-size:13px; text-transform:uppercase; letter-spacing:.03em; color:var(--muted) }
+.col .count { background:#fff; border-radius:9px; padding:0 7px; font-size:11px; margin-left:4px }
+.cardlink { color:inherit; text-decoration:none !important } .empty { color:#aab; text-align:center; padding:8px }
+.kcard { background:#fff; border:1px solid var(--line); border-radius:7px; padding:8px 9px; margin-bottom:8px; box-shadow:0 1px 1px rgba(0,0,0,.03) }
+.kcard:hover { border-color:#b7c3d0 } .kcard.blocked { border-left:4px solid var(--bad) } .kcard.attn { border-left:4px solid var(--warn) }
+.kid { font-size:11px; color:var(--muted); font-family:ui-monospace,Menlo,monospace } .ktitle { font-weight:600; font-size:13px; margin:2px 0 }
+.kblock { font-size:12px; color:var(--bad) } .khint { font-size:12px; color:var(--warn) } .kfoot { font-size:11px; color:var(--muted); margin-top:4px }
+/* chat */
+.msgs { height:460px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px; background:#fafbfc; border:1px solid var(--line); border-radius:6px }
+.msg { max-width:88%; padding:7px 10px; border-radius:10px; font-size:13.5px; white-space:pre-wrap }
+.msg .who { font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin-bottom:2px }
+.msg.human { align-self:flex-end; background:#e3eefa } .msg.agent { align-self:flex-start; background:#fff; border:1px solid var(--line) }
+.msg.factory { align-self:center; background:none; color:var(--muted); font-size:12px } .msg.typing .txt { color:var(--muted); font-style:italic }
+.chatbox { display:flex; gap:8px; margin-top:8px } .chatbox textarea { flex:1; font-family:inherit; font-size:14px; min-height:48px }
+pre.spec { max-height:360px; font-size:12.5px }
+.s-ok,.s-DONE,.s-ACTIVE { background:#dcf3e3; color:var(--ok) } .s-bad,.s-FAILED { background:#fde7e5; color:var(--bad) } .s-STARTING { background:#e3eefa; color:var(--blue) }

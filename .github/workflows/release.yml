@@ -1,0 +1,35 @@
+# Release in CI (the factory never deploys): every merge to main deploys the bundle.
+# Needs repository secrets DATABRICKS_HOST, DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET for a service
+# principal with CAN_MANAGE on the app and CAN_MANAGE on /Workspace/software-factory.
+# Optional: protect the "production" environment with required reviewers for a human release gate.
+name: release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      HAS_CREDS: ${{ secrets.DATABRICKS_CLIENT_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r requirements-dev.txt && python -m pytest -q
+      - uses: databricks/setup-cli@main
+        if: env.HAS_CREDS == 'true'
+      - name: Deploy bundle and restart the app
+        if: env.HAS_CREDS == 'true'
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: |
+          databricks bundle deploy -t supertelco
+          databricks bundle run software_factory -t supertelco
+      - name: Skipped (no deploy credentials)
+        if: env.HAS_CREDS != 'true'
+        run: echo "::warning::Release skipped — add DATABRICKS_HOST / DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET secrets."

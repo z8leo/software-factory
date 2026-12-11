@@ -1,35 +1,29 @@
-# ADR 0001 — Initial architecture of the software factory
+# ADR 0001 — Architecture of the software factory
 
-Status: accepted (from the design conversation of 2026-12-11, `docs/concept/software-factory-summary.md`)
+Status: accepted, revised 2026-12-11 (simplification). Concept: `docs/concept/software-factory-summary.md`.
 
 | # | Decision |
 |---|---|
-| D1 | Specs are the control plane: agents get bounded work orders pinned to approved requirement versions. |
-| D2 | Agents always run in Databricks Sandboxes: one Omnigent managed (`host_type: managed`) session per work order. |
-| D3 | Omnigent (Databricks-managed) orchestrates agents; the controller talks to `/api/2.0/omnigent/v1`. |
-| D4 | Controller = stateless Databricks App + Lakebase as the only operational state store; history streams to UC Delta via Lakehouse Sync; a reconciliation Lakeflow Job is the safety net. |
-| D5 | Unity Gateway is the only path to models and MCP tools. |
-| D6 | Genie One gives agents read-only data context — context, not evidence. |
-| D7 | GitHub holds code, reviews and gates; the evidence gate is exposed for a required check. |
+| D1 | Specs are the control plane — and they live in the code (`specs/<change>/requirements.md`). A human signs off a spec at a commit; the build agent works against exactly that commit. |
+| D2 | Agents always run in Databricks Sandboxes: one Omnigent managed session per change and role. |
+| D3 | Omnigent (Databricks-managed) runs the agents; the app calls its API as its own service principal, which is the agents' identity (it can never sign off). |
+| D4 | The controller is a Databricks App with Lakebase as the only state store, holding orchestration state only — never project content. Its scheduler runs inside the app (no Lakeflow jobs); a Postgres advisory lock keeps one active orchestrator. |
+| D5 | Unity Gateway is the only path to models and tools. |
+| D6 | Genie One provides data context to agents (context, not evidence). |
+| D7 | GitHub holds code, reviews and gates; a human merges; release runs in CI on the default branch. |
 
-# ADR 0002 — Dispatch identity
+# ADR 0002 — One card per change, two agents
 
-Status: accepted (2026-12-11)
+The earlier model (work items, work orders, requirement registry, evidence API, reviewer and planner agents,
+reconcile job) was replaced by: **one change** moving through Intent → Requirements → Sign-off → Build →
+Review → Release → Done. A **requirements agent** converses with the human (chat in the app now; Jira and other
+channels later) and writes the spec; a **build agent** plans and implements it. Only policies
+(`policies/guardrails.yaml`) differ per role. The review gate is deterministic: spec unchanged since sign-off,
+PR files within the build agent's scope, CI green — posted as commit status `factory/gate`.
 
-Context: The app's user-authorization (OBO) token cannot carry an Omnigent scope today, and sessions
-created by the app's service principal would be invisible to the engineer and lack a Git credential.
+# ADR 0003 — Guardrails in depth
 
-Decision: The app never creates sessions itself (`FACTORY_DISPATCH_AUTH=job`). A human click records a
-`dispatch` row with status `REQUESTED`; the app then triggers the reconcile Lakeflow Job (CAN_MANAGE_RUN
-only), which runs as the dispatch identity and creates the Omnigent session. Phase 2 replaces the
-run-as user with per-role service principals that own their own Git credentials.
-
-Consequences: dispatch latency ≈ one serverless job start (~1 min); the dispatch identity is explicit
-and auditable (dispatch.created_by = requester, agent_run.run_as = session).
-
-# ADR 0003 — Guardrail enforcement in depth
-
-Omnigent CEL session policies (compiled per work order) deny writes to guardrail/denied paths, merges,
-force pushes, pushes to the default branch and production deploys. Because shell commands can bypass
-path checks, the controller additionally runs a server-side `scope_check` on the PR's changed files,
-which is a required output of every work order, and CODEOWNERS covers the guardrail paths.
+Omnigent CEL session policies deny writes to protected paths (requirements agent: everything except its own
+spec dir; build agent: guardrails and `specs/`), merges, force pushes, pushes to default branches, deploys and
+shell writes into protected paths; a cost-budget policy caps each session. Server side, the gate re-checks the
+PR's files and the spec blob, and CODEOWNERS covers the guardrail paths.

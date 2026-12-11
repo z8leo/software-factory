@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% from "_macros.html" import ts %}
+{% block content %}
+<form class="intent card" method="post" action="/changes">
+  <label for="intent">What should the factory build or change?</label>
+  <div class="intent-row">
+    <textarea id="intent" name="intent" rows="2" placeholder="e.g. Show the cost of each change on its board card, and the total per project" required></textarea>
+    <div class="intent-side">
+      <select name="project_id">{% for pr in projects %}<option value="{{ pr.id }}" {{ 'selected' if current == pr.id or (not current and loop.first) }}>{{ pr.name }}</option>{% endfor %}</select>
+      <button class="primary">Start ▸</button>
+    </div>
+  </div>
+  <p class="small muted">A requirements agent picks this up in a sandbox, asks you questions in the change's chat and writes the spec into the repository for your sign-off.</p>
+</form>
+
+<div class="board">
+{% for stage, cards in columns %}
+  <section class="col">
+    <h3>{{ LABELS[stage] }} <span class="count">{{ cards|length }}</span></h3>
+    {% for c in cards %}
+      <a class="cardlink" href="/changes/{{ c.id }}">
+        <div class="kcard {{ 'blocked' if c.blocked_reason }} {{ 'attn' if c.stage in ['SIGN_OFF','REVIEW'] and not c.blocked_reason }}">
+          <div class="kid">{{ c.id }}{% if not current %} · <span class="muted">{{ c.project_id }}</span>{% endif %}</div>
+          <div class="ktitle">{{ c.title }}</div>
+          {% if c.blocked_reason %}<div class="kblock">⚠ {{ c.blocked_reason }}</div>
+          {% elif c.stage == 'SIGN_OFF' %}<div class="khint">Spec ready — needs your sign-off</div>
+          {% elif c.stage == 'REVIEW' %}<div class="khint">{% if c.gate.ok %}Gate green — merge on GitHub{% else %}PR open — gate checking{% endif %}</div>
+          {% elif c.stage == 'RELEASE' %}<div class="khint">Release running in CI</div>
+          {% elif c.pending_message %}<div class="khint">Message queued for the agent</div>{% endif %}
+          <div class="kfoot">{{ ts(c.updated_at) }}{% for p in c.prs %} · <span>{{ p.repo }}#{{ p.number }}</span>{% endfor %}</div>
+        </div>
+      </a>
+    {% else %}<div class="empty">—</div>{% endfor %}
+  </section>
+{% endfor %}
+</div>
+{% if cancelled %}<p class="small muted">Cancelled: {% for c in cancelled %}<a href="/changes/{{ c.id }}">{{ c.id }}</a> {% endfor %}</p>{% endif %}
+{% endblock %}

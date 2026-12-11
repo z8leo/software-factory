@@ -1,9 +1,8 @@
-{% extends "base.html" %}{% from "_macros.html" import chip, ts %}
+{% extends "base.html" %}{% from "_macros.html" import ts %}
 {% block content %}
 <h1>Audit log</h1>
-<p class="muted small">Append-only <code>{{ settings.db_schema }}.event</code>; streamed to Unity Catalog (<code>{{ settings.uc_schema }}</code>) by Lakehouse Sync.</p>
-<div class="card"><table><tr><th>#</th><th>When</th><th>Subject</th><th>Event</th><th>Actor</th><th>Payload</th></tr>
-{% for e in events %}<tr><td class="small muted">{{ e.id }}</td><td>{{ ts(e.ts) }}</td><td>{{ e.subject_type }} <span class="mono">{{ e.subject_id }}</span></td>
-<td>{{ e.kind }}{% if e.to_status %} {% if e.from_status %}{{ chip(e.from_status) }} → {% endif %}{{ chip(e.to_status) }}{% endif %}</td><td class="small">{{ e.actor }}</td><td class="mono small">{{ e.payload|tojson }}</td></tr>{% endfor %}
+<div class="card"><table class="small"><tr><th>#</th><th>When</th><th>Change</th><th>Event</th><th>Actor</th><th>Details</th></tr>
+{% for e in events %}<tr><td class="muted">{{ e.id }}</td><td>{{ ts(e.ts) }}</td><td>{% if e.change_id %}<a href="/changes/{{ e.change_id }}">{{ e.change_id }}</a>{% else %}{{ e.project_id or '' }}{% endif %}</td>
+<td>{{ e.kind }}{% if e.to_stage %} {{ e.from_stage or '' }} → {{ e.to_stage }}{% endif %}</td><td>{{ e.actor }}</td><td class="mono muted">{{ e.payload|tojson }}</td></tr>{% endfor %}
 </table></div>
 {% endblock %}

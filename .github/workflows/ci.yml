@@ -1,34 +1,14 @@
-# CI + evidence (REQ-FAC-040/042). The run monitor reads this check run ("tests") as the
-# work-order level `unit_tests` output; per-requirement evidence is posted to the factory when
-# the FACTORY_* secrets are configured (service principal with CAN_USE on the app).
+# CI on every PR: the factory's review gate reads these check runs (factory/gate commit status).
 name: ci
 on:
   pull_request:
-  push:
-    branches: [main]
-permissions:
-  contents: read
-  statuses: write          # report the factory/evidence-gate commit status
 jobs:
   tests:
     runs-on: ubuntu-latest
-    env:
-      HAS_FACTORY_CREDS: ${{ secrets.FACTORY_CLIENT_SECRET != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
       - run: pip install -r requirements-dev.txt
-      - run: ruff check . || true
-      - run: python -m pytest --junitxml=junit.xml
-      - name: Post per-requirement evidence to the factory
-        if: always() && startsWith(github.head_ref, 'wo/') && env.HAS_FACTORY_CREDS == 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-          DATABRICKS_CLIENT_ID: ${{ secrets.FACTORY_CLIENT_ID }}
-          DATABRICKS_CLIENT_SECRET: ${{ secrets.FACTORY_CLIENT_SECRET }}
-        run: >
-          python scripts/post_evidence.py --junit junit.xml --branch "${{ github.head_ref }}"
-          --sha "${{ github.event.pull_request.head.sha }}" --app-url "${{ vars.FACTORY_APP_URL }}"
-          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      - run: ruff check .
+      - run: python -m pytest -q

@@ -3,59 +3,43 @@
 <h1>Settings</h1>
 <div class="grid g2">
 <div>
-  <div class="card"><h2 style="margin-top:0">Projects</h2>
-    <p class="small muted">A project owns requirements, work items and work orders and has one or more Git repositories. A work order clones its target repositories into one sandbox and opens one PR per repository on branch <code>wo/&lt;WO-id&gt;</code>. <code>git_credential_id</code> selects the Databricks Git credential the sandbox pushes with.</p>
-  </div>
   {% for p in projects %}
   <div class="card">
-    <h3 style="margin-top:0">{{ p.key }} · {{ p.name }} <span class="muted small">({{ p.id }})</span></h3>
-    <form method="post" action="/projects/{{ p.id }}" class="grid g3">
-      <div><label>Name</label><input type="text" name="name" value="{{ p.name }}"></div>
-      <div><label>Omnigent project id</label><input type="text" name="omnigent_project_id" value="{{ p.omnigent_project_id or '' }}" placeholder="{{ settings.omnigent_project_id or '' }}"></div>
-      <div><label>Description</label><input type="text" name="description" value="{{ p.description or '' }}"></div>
-      <div><button>Save project</button></div>
-    </form>
-    <table><tr><th>Repository</th><th>Default branch</th><th>Git credential id</th><th></th></tr>
+    <h3 style="margin-top:0">{{ p.name }} <span class="muted small">({{ p.id }})</span></h3>
+    <form method="post" action="/projects/{{ p.id }}" class="actions">
+      <input type="text" name="name" value="{{ p.name }}" style="flex:1">
+      <input type="text" name="omnigent_project_id" value="{{ p.omnigent_project_id or '' }}" placeholder="Omnigent project id (optional)" style="flex:1">
+      <button>Save</button></form>
+    <table class="small"><tr><th>Repository</th><th>Default branch</th><th></th></tr>
     {% for r in p.repos %}<tr><form method="post" action="/projects/{{ p.id }}/repos/{{ r.id }}">
-      <td><b>{{ r.name }}</b><br><span class="small muted">{{ r.repo_url }}</span></td>
+      <td><b>{{ r.name }}</b>{% if loop.first %} <span class="chip">primary · specs/</span>{% endif %}<br><span class="muted">{{ r.repo_url }}</span></td>
       <td><input type="text" name="default_branch" value="{{ r.default_branch }}"></td>
-      <td><input type="text" name="git_credential_id" value="{{ r.git_credential_id or '' }}"></td>
       <td class="actions"><button name="action" value="save">Save</button>{% if p.repos|length > 1 %}<button name="action" value="remove" class="danger">Remove</button>{% endif %}</td>
     </form></tr>{% endfor %}</table>
-    <details><summary>Add repository</summary>
-      <form method="post" action="/projects/{{ p.id }}/repos" class="grid g3">
-        <div><label>Repository URL</label><input type="text" name="repo_url" placeholder="https://github.com/org/repo" required></div>
-        <div><label>Default branch</label><input type="text" name="default_branch" value="main"></div>
-        <div><label>Git credential id</label><input type="text" name="git_credential_id"></div>
-        <div><button class="primary">Add</button></div></form></details>
+    <form method="post" action="/projects/{{ p.id }}/repos" class="actions" style="margin-top:8px">
+      <input type="text" name="repo_url" placeholder="https://github.com/org/repo" required style="flex:2">
+      <input type="text" name="default_branch" value="main" style="flex:1"><button>Add repository</button></form>
   </div>
   {% endfor %}
-  <div class="card"><h2 style="margin-top:0">New project</h2>
-    <form method="post" action="/projects"><div class="grid g3">
-      <div><label>ID (slug)</label><input type="text" name="id" placeholder="billing-app" required></div>
-      <div><label>Key (requirement prefix)</label><input type="text" name="key" placeholder="BILL" required></div>
+  <div class="card"><h3 style="margin-top:0">New project</h3>
+    <form method="post" action="/projects" class="grid g2">
+      <div><label>ID</label><input type="text" name="id" placeholder="billing-app" required></div>
       <div><label>Name</label><input type="text" name="name" required></div>
-      <div><label>First repository URL</label><input type="text" name="repo_url" required></div>
+      <div><label>Primary repository (holds specs/)</label><input type="text" name="repo_url" required></div>
       <div><label>Default branch</label><input type="text" name="default_branch" value="main"></div>
-      <div><label>Git credential id</label><input type="text" name="git_credential_id"></div>
       <div><label>Omnigent project id (optional)</label><input type="text" name="omnigent_project_id"></div>
-      <div><label>Description</label><input type="text" name="description"></div>
-    </div><p><button class="primary">Create project</button></p></form>
-  </div>
+      <div style="align-self:end"><button class="primary">Create</button></div>
+    </form></div>
 </div>
 <div class="card"><h2 style="margin-top:0">Runtime</h2>
   <div class="kv small">
-    <div>Identity</div><div>{{ actor.identity }} {{ '(user token present)' if actor.token else '(no user token)' }}</div>
-    <div>Selected project</div><div>{{ current or 'All projects' }}</div>
-    <div>Lakebase schema</div><div>{{ settings.db_schema }}</div>
-    <div>Lakebase endpoint</div><div>{{ settings.lakebase_endpoint or settings.pg_url and 'FACTORY_PG_URL' }}</div>
-    <div>Omnigent API</div><div>{{ settings.omnigent_base }}</div>
-    <div>Default Omnigent project</div><div>{{ settings.omnigent_project_id or '—' }}</div>
-    <div>Dispatch identity</div><div>{{ settings.dispatch_auth }}</div>
-    <div>UC traceability</div><div>{{ settings.uc_schema }}</div>
-    <div>Agent identities</div><div>{{ settings.agent_identities|join(', ') or '—' }}</div>
-    <div>Requirements MCP</div><div><code>/mcp</code> (read-only; register in Unity Gateway)</div>
-    <div>GitHub intake</div><div>issues labelled <code>factory</code> (polled by the reconcile job; signed webhook at <code>/api/webhooks/github</code>)</div>
+    <div>You</div><div>{{ actor.identity }}</div>
+    <div>Agents run as</div><div>the app's service principal (Omnigent sandboxes)</div>
+    <div>GitHub</div><div>{{ (bootstrap or {}).get('github') }} · credential {{ (bootstrap or {}).get('git_credential_id') or '—' }}</div>
+    <div>Orchestrator</div><div>in-app loop every {{ settings.tick_seconds }} s <form method="post" action="/tick" style="display:inline"><button>Run now</button></form></div>
+    <div>State store</div><div>Lakebase schema <code>{{ settings.db_schema }}</code> (state only — specs live in the repos)</div>
+    <div>Policies</div><div><code>policies/guardrails.yaml</code>, agents in <code>agents/</code></div>
+    <div>Release</div><div>GitHub Actions workflow “{{ settings.release_workflow }}” on the default branch</div>
     <div>Bootstrap</div><div class="mono">{{ bootstrap|tojson }}</div>
   </div>
 </div>

@@ -1,9 +1,0 @@
-{% extends "base.html" %}{% from "_macros.html" import chip, risk, ts %}
-{% block content %}
-<h1>Work orders</h1>
-<div class="actions" style="margin-bottom:12px"><a class="btn {{ 'primary' if not status }}" href="/work-orders">All</a>{% for s in statuses %}<a class="btn {{ 'primary' if status == s }}" href="/work-orders?status={{ s }}">{{ s }}</a>{% endfor %}</div>
-<div class="card"><table><tr><th>ID</th><th>Title</th><th>Requirements</th><th>Risk / autonomy</th><th>Status</th><th>Session</th><th>PR</th><th>Updated</th></tr>
-{% for w in wos %}<tr><td><a href="/work-orders/{{ w.id }}">{{ w.id }}</a></td><td>{{ w.title }}</td><td class="small">{{ w.req_refs|join(', ') }}</td><td>{{ risk(w.risk_tier) }} <span class="small">{{ w.autonomy }}</span></td><td>{{ chip(w.status) }}</td>
-<td class="small">{% if w.session_id %}<a href="{{ session_url(w.session_id) }}">{{ w.session_id }}</a>{% endif %}</td><td class="small">{% for pr in w.prs %}<a href="{{ pr.url }}">{{ pr.repo }}#{{ pr.number }}</a> {% else %}{% if w.pr_url %}<a href="{{ w.pr_url }}">#{{ w.pr_number }}</a>{% endif %}{% endfor %}</td><td>{{ ts(w.updated_at) }}</td></tr>
-{% else %}<tr><td colspan="8" class="muted">None.</td></tr>{% endfor %}</table></div>
-{% endblock %}
