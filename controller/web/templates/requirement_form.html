@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>New requirement</h1>
+<p class="muted small">Requirements hold durable intent: acceptance criteria and non-goals reviewed by a human (concept §6). New requirements start as DRAFT v1 and need a human approval before a work order can pin them.</p>
+<div class="card">{% include "_req_fields.html" %}</div>
+{% endblock %}

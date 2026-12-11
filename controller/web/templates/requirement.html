@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% from "_macros.html" import chip, risk, ts %}
+{% block content %}
+<div class="actions" style="justify-content:space-between">
+  <h1>{{ req.id }} · {{ req.title }}</h1>
+  <div class="actions">{{ chip(req.status) }} {{ risk(req.risk_tier) }} <span class="chip">v{{ req.version }}</span></div>
+</div>
+<div class="grid g2">
+<div>
+  <div class="card">
+    <div class="kv">
+      <div>Product</div><div>{{ req.product_id }}</div><div>Area / phase</div><div>{{ req.area or '—' }} / {{ req.phase or '—' }}</div>
+      <div>Source</div><div>{{ req.source }}</div><div>Author</div><div>{{ req.author }} {{ ts(req.created_at) }}</div>
+      <div>Approved by</div><div>{{ req.approved_by or '—' }} {{ ts(req.approved_at) }}</div>
+      <div>Depends on</div><div>{% for d in req.depends_on %}<a href="/requirements/{{ d }}">{{ d }}</a> {% else %}—{% endfor %}</div>
+      <div>Verification</div><div>{{ req.required_verification|join(', ') }}</div>
+    </div>
+    {% if req.description %}<h3>Description</h3><p>{{ req.description }}</p>{% endif %}
+    <h3>Acceptance criteria</h3>
+    <ul class="tight">{% for ac in req.acceptance_criteria %}<li><b>{{ ac.id }}</b> {{ ac.text }}</li>{% endfor %}</ul>
+    {% if req.lint %}<p class="warn small">⚠ {{ req.lint|join(' · ') }}</p>{% endif %}
+    {% if req.non_goals %}<h3>Non-goals</h3><ul class="tight">{% for n in req.non_goals %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+    {% if req.constraints %}<h3>Constraints</h3><ul class="tight">{% for n in req.constraints %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% if req.status == 'DRAFT' %}
+  <div class="card">
+    <h2 style="margin-top:0">Human approval</h2>
+    <p class="small muted">Approving pins this version for work orders. Agents never approve their own acceptance criteria. Approving supersedes v{{ (trace.versions|selectattr('status','equalto','APPROVED')|map(attribute='version')|first) or '—' }} and marks work orders pinned to older versions STALE.</p>
+    <form method="post" action="/requirements/{{ req.id }}/approve"><input type="hidden" name="version" value="{{ req.version }}">
+      <label>Comment (optional)</label><input type="text" name="comment">
+      <p><button class="primary">Approve {{ req.id }}@v{{ req.version }}</button></p></form>
+  </div>
+  {% endif %}
+  <div class="card">
+    <details><summary>Edit ({{ 'updates this draft' if req.status == 'DRAFT' else 'creates v' ~ (req.version + 1) ~ ' as DRAFT' }})</summary>
+      {% set edit = true %}{% include "_req_fields.html" %}
+    </details>
+  </div>
+</div>
+<div>
+  <div class="card"><h2 style="margin-top:0">Versions & approvals</h2>
+    <table><tr><th>Version</th><th>Status</th><th>Author</th><th>Approved by</th></tr>
+    {% for v in trace.versions %}<tr><td>v{{ v.version }}</td><td>{{ chip(v.status) }}</td><td class="small">{{ v.author }}<br>{{ ts(v.created_at) }}</td><td class="small">{{ v.approved_by or '' }}<br>{{ ts(v.approved_at) }}</td></tr>{% endfor %}
+    </table></div>
+  <div class="card"><h2 style="margin-top:0">Traceability</h2>
+    <h3>Work orders</h3>
+    <table><tr><th>WO</th><th>Pinned</th><th>Status</th><th>PR</th></tr>
+    {% for w in trace.work_orders %}<tr><td><a href="/work-orders/{{ w.id }}">{{ w.id }}</a></td><td class="small">{% for x in w.req_refs if x.startswith(req.id ~ '@') %}{{ x }} {% endfor %}</td><td>{{ chip(w.status) }}</td><td>{% if w.pr_url %}<a href="{{ w.pr_url }}">#{{ w.pr_number }}</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Not pinned by any work order yet.</td></tr>{% endfor %}</table>
+    <h3>Agent runs</h3>
+    <ul class="tight small">{% for r in trace.runs %}<li>{{ r.work_order_id }} · {{ r.role }} · <a href="{{ session_url(r.omnigent_session_id) }}">{{ r.omnigent_session_id }}</a> · {{ r.status }}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+    <h3>Evidence</h3>
+    <ul class="tight small">{% for e in trace.evidence %}<li>{{ e.work_order_id }} · {{ e.requirement_ref or 'work order' }} · {{ e.type }} {{ chip(e.result) }} {% if e.commit_sha %}<span class="mono">{{ e.commit_sha[:8] }}</span>{% endif %}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+    <h3>Reviews</h3>
+    <ul class="tight small">{% for r in trace.reviews %}<li>{{ r.work_order_id }} · {{ r.reviewer }} ({{ r.reviewer_kind }}) · {{ r.verdict }}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+  </div>
+</div>
+</div>
+{% endblock %}

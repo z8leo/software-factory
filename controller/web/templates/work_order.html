@@ -1,0 +1,100 @@
+{% extends "base.html" %}{% from "_macros.html" import chip, risk, ts, pipeline %}
+{% block content %}
+{% set wo = d.work_order %}{% set g = d.gate %}{% set st = wo.status %}
+<div class="actions" style="justify-content:space-between">
+  <h1>{{ wo.id }} · {{ wo.title }}</h1>
+  <div>{{ risk(wo.risk_tier) }} <span class="chip">{{ wo.autonomy }}</span> <span class="chip">rev {{ wo.revision }}</span></div>
+</div>
+{{ pipeline(st, MAIN_LINE) }}
+{% if wo.stale_reason and st == 'STALE' %}<div class="flash err">STALE: {{ wo.stale_reason }}</div>{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Next actions</h2>
+  <div class="actions">
+  {% if st == 'DRAFT' %}
+    <form method="post" action="/work-orders/{{ wo.id }}/approve-spec" class="actions"><input type="text" name="comment" placeholder="comment (optional)" style="width:260px"><button class="primary">Approve spec &amp; compile (human gate)</button></form>
+  {% elif st == 'COMPILED' %}
+    <form method="post" action="/work-orders/{{ wo.id }}/dispatch"><button class="primary">Dispatch to Omnigent sandbox</button></form>
+    {% if wo.spec.auto_dispatch %}<span class="small muted">auto policy set: the reconciliation job would dispatch this on its own</span>{% endif %}
+  {% elif st in ['DISPATCHED','RUNNING','PR_OPEN','BLOCKED_EVIDENCE','VERIFIED','APPROVED'] %}
+    <form method="post" action="/work-orders/{{ wo.id }}/monitor"><button class="primary">↻ Check session, PR &amp; gate</button></form>
+  {% endif %}
+  {% if st == 'VERIFIED' %}
+    <form method="post" action="/work-orders/{{ wo.id }}/review" class="actions"><input type="hidden" name="verdict" value="approve"><input type="text" name="comment" placeholder="review comment" style="width:220px"><button class="primary">Approve (human review)</button></form>
+  {% endif %}
+  {% if st in ['PR_OPEN','BLOCKED_EVIDENCE','VERIFIED'] %}
+    <form method="post" action="/work-orders/{{ wo.id }}/review" class="actions"><input type="hidden" name="verdict" value="request_changes"><input type="text" name="comment" placeholder="what to change" style="width:200px"><button>Request changes</button></form>
+  {% endif %}
+  {% if st in ['APPROVED','VERIFIED','PR_OPEN','BLOCKED_EVIDENCE'] %}
+    <form method="post" action="/work-orders/{{ wo.id }}/merged"><button title="The codeowner merged the PR on GitHub (the monitor also detects this)">Mark merged</button></form>
+  {% endif %}
+  {% if st == 'MERGED' %}
+    <form method="post" action="/work-orders/{{ wo.id }}/release" class="actions"><input type="text" name="comment" placeholder="release note / deployment" style="width:260px"><button class="primary">Record release (human)</button></form>
+  {% endif %}
+  {% if st == 'ESCALATED' %}
+    <form method="post" action="/work-orders/{{ wo.id }}/redispatch" class="actions"><input type="text" name="comment" placeholder="why re-dispatch" style="width:220px"><button class="primary">Reset to COMPILED for a new session</button></form>
+  {% endif %}
+  {% if st == 'STALE' %}
+    <form method="post" action="/work-orders/{{ wo.id }}/recompile"><button class="primary">Recompile against latest approved versions</button></form>
+  {% endif %}
+  {% if st in ['DISPATCHED','RUNNING','PR_OPEN','BLOCKED_EVIDENCE'] %}
+    <form method="post" action="/work-orders/{{ wo.id }}/escalate" class="actions"><input type="text" name="comment" placeholder="reason" style="width:160px"><button>Escalate</button></form>
+  {% endif %}
+  {% if st not in ['RELEASED','CANCELLED'] %}
+    <form method="post" action="/work-orders/{{ wo.id }}/cancel" class="actions"><input type="text" name="comment" placeholder="reason" style="width:140px"><button class="danger">Cancel</button></form>
+  {% endif %}
+  </div>
+</div>
+
+<div class="grid g2">
+<div>
+  <div class="card">
+    <div class="kv">
+      <div>Work item</div><div><a href="/work-items/{{ d.work_item.id }}">{{ d.work_item.id }}</a> {{ d.work_item.title }}</div>
+      <div>Pinned</div><div>{% for r in wo.req_refs %}<a href="/requirements/{{ r.split('@')[0] }}">{{ r }}</a> {% else %}— (small tier){% endfor %}</div>
+      <div>Branch</div><div class="mono">{{ wo.branch }}</div>
+      <div>Omnigent session</div><div>{% if wo.session_id %}<a href="{{ session_url(wo.session_id) }}" target="_blank">{{ wo.session_id }}</a>{% else %}—{% endif %}</div>
+      <div>Pull request</div><div>{% if wo.pr_url %}<a href="{{ wo.pr_url }}" target="_blank">{{ wo.pr_url }}</a>{% else %}—{% endif %}</div>
+      <div>Policy hash</div><div class="mono">{{ wo.policy_hash }}</div>
+      <div>Created</div><div>{{ wo.created_by }} {{ ts(wo.created_at) }}</div>
+    </div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Evidence gate {% if g.evidence_ok %}{{ chip('pass') }}{% else %}{{ chip('fail') }}{% endif %} · merge-ready {% if g.merge_ready %}{{ chip('pass') }}{% else %}{{ chip('fail') }}{% endif %}</h2>
+    <p class="small muted">Deterministic, no LLM (REQ-FAC-041). Head commit: <span class="mono">{{ g.head_sha or '—' }}</span>. CI posts evidence to <code>POST /api/work-orders/{{ wo.id }}/evidence</code>.</p>
+    {% if g.missing %}<b class="small">Missing</b><ul class="tight small">{% for m in g.missing %}<li class="warn">{{ m }}</li>{% endfor %}</ul>{% endif %}
+    {% if g.satisfied %}<b class="small">Satisfied</b><ul class="tight small">{% for m in g.satisfied %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+    <details><summary>Record evidence manually</summary>
+      <form method="post" action="/work-orders/{{ wo.id }}/evidence" class="grid g2">
+        <div><label>Requirement</label><select name="requirement_ref"><option value="">(work-order output)</option>{% for r in wo.req_refs %}<option>{{ r }}</option>{% endfor %}</select></div>
+        <div><label>Type</label><input type="text" name="type" placeholder="unit_test, manual_review, verification_report, …" required></div>
+        <div><label>Result</label><select name="result"><option>pass</option><option>fail</option></select></div>
+        <div><label>Commit SHA</label><input type="text" name="commit_sha" value="{{ g.head_sha or '' }}"></div>
+        <div><label>Link (CI run, doc)</label><input type="text" name="ci_run_url"></div>
+        <div><label>Comment</label><input type="text" name="comment"></div>
+        <div><button>Record</button></div>
+      </form></details>
+  </div>
+  <div class="card"><h2 style="margin-top:0">Evidence</h2>
+    <table><tr><th>Type</th><th>Requirement</th><th>Result</th><th>Commit</th><th>By</th></tr>
+    {% for e in d.evidence %}<tr><td>{{ e.type }}</td><td class="small">{{ e.requirement_ref or '—' }}</td><td>{{ chip(e.result) }}</td><td class="mono">{{ (e.commit_sha or '')[:8] }}</td><td class="small">{{ e.reported_by }}<br>{{ ts(e.ts) }}{% if e.ci_run_url %} <a href="{{ e.ci_run_url }}">link</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">none</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2 style="margin-top:0">Reviews & approvals</h2>
+    <ul class="tight small">{% for r in d.reviews %}<li>{{ ts(r.ts) }} {{ r.reviewer }} ({{ r.reviewer_kind }}) — <b>{{ r.verdict }}</b> {{ r.comment or '' }}</li>{% endfor %}
+    {% for a in d.approvals %}<li>{{ ts(a.ts) }} {{ a.subject_type }} approval by {{ a.approver }} — {{ a.decision }} {{ a.comment or '' }}</li>{% endfor %}
+    {% if not d.reviews and not d.approvals %}<li class="muted">none</li>{% endif %}</ul></div>
+</div>
+<div>
+  <div class="card"><h2 style="margin-top:0">Compiled work order</h2>
+    <pre>{{ wo.spec|tojson(indent=2) }}</pre>
+    <details><summary>Omnigent CEL session policies ({{ wo.policies|length }})</summary>{% for p in wo.policies %}<h3 class="mono">{{ p.name }}</h3><pre>{{ p.expression }}</pre>{% endfor %}</details>
+    <details><summary>First message to the builder agent</summary><pre>{{ wo.prompt }}</pre></details>
+  </div>
+  <div class="card"><h2 style="margin-top:0">Dispatches & agent runs</h2>
+    <ul class="tight small">{% for x in d.dispatches %}<li>{{ x.id }} {{ chip(x.status) }} attempt {{ x.attempts }} · key <span class="mono">{{ x.idempotency_key }}</span>{% if x.omnigent_session_id %} · session <a href="{{ session_url(x.omnigent_session_id) }}">{{ x.omnigent_session_id }}</a>{% endif %}{% if x.error %}<br><span class="warn">{{ x.error }}</span>{% endif %}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+    <ul class="tight small">{% for r in d.runs %}<li>{{ r.role }} · {{ r.agent_name }} · {{ r.harness or '' }} · {{ r.status }} · run as <span class="mono">{{ r.run_as }}</span></li>{% endfor %}</ul></div>
+  <div class="card"><h2 style="margin-top:0">History</h2>
+    <ul class="tight small">{% for e in d.events %}<li>{{ ts(e.ts) }} <b>{{ e.kind }}</b> {% if e.to_status %}{{ e.from_status or '' }} → {{ e.to_status }}{% endif %} · {{ e.actor }} {% if e.payload %}<span class="mono muted">{{ e.payload|tojson }}</span>{% endif %}</li>{% endfor %}</ul></div>
+</div>
+</div>
+{% endblock %}

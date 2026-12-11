@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest>=8
+pgserver>=0.1.4      # embedded Postgres for tests
+cel-python>=0.2      # validates generated Omnigent CEL policies
+ruff>=0.6

@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% from "_macros.html" import chip, risk, ts %}
+{% block content %}
+<div class="actions" style="justify-content:space-between">
+  <h1>Factory console</h1>
+  <div class="actions">
+    <a class="btn" href="/work-items">+ Work item</a>
+    <a class="btn" href="/requirements/new">+ Requirement</a>
+    <form class="inline" method="post" action="/reconcile"><button title="Run the reconciliation loop now (also runs as a Lakeflow Job)">↻ Reconcile now</button></form>
+  </div>
+</div>
+<div class="grid g4">
+  {% set wob = dash.work_orders_by_status %}
+  <div class="card"><div class="muted small">Work orders in flight</div><div class="stat">{{ (wob.get('DISPATCHED',0) + wob.get('RUNNING',0) + wob.get('PR_OPEN',0)) }}</div></div>
+  <div class="card"><div class="muted small">Need a human</div><div class="stat">{{ wob.get('DRAFT',0) + wob.get('VERIFIED',0) + wob.get('MERGED',0) + wob.get('ESCALATED',0) + wob.get('STALE',0) }}</div><div class="small muted">spec approval · review · release · escalations</div></div>
+  <div class="card"><div class="muted small">Blocked on evidence</div><div class="stat">{{ wob.get('BLOCKED_EVIDENCE',0) }}</div></div>
+  <div class="card"><div class="muted small">Requirements</div><div class="stat">{{ dash.requirements_by_status.values()|sum }}</div>
+    <div class="small">{% for k, v in dash.requirements_by_status.items() %}{{ chip(k) }} {{ v }} {% endfor %}</div></div>
+</div>
+<div class="grid g2">
+  <div class="card">
+    <h2 style="margin-top:0">Work orders</h2>
+    <table><tr><th>ID</th><th>Title</th><th>Risk</th><th>Status</th><th>Updated</th></tr>
+    {% for w in work_orders %}<tr><td><a href="/work-orders/{{ w.id }}">{{ w.id }}</a></td><td>{{ w.title }}</td><td>{{ risk(w.risk_tier) }}</td><td>{{ chip(w.status) }}</td><td>{{ ts(w.updated_at) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No work orders yet. Create a <a href="/work-items">work item</a>.</td></tr>{% endfor %}
+    </table>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0">Requirements awaiting human approval ({{ drafts|length }})</h2>
+    <table><tr><th>ID</th><th>Title</th><th>Risk</th><th>Phase</th></tr>
+    {% for r in drafts[:15] %}<tr><td><a href="/requirements/{{ r.id }}">{{ r.id }}@v{{ r.version }}</a></td><td>{{ r.title }}{% if r.lint %} <span class="warn small" title="{{ r.lint|join('; ') }}">⚠ lint</span>{% endif %}</td><td>{{ risk(r.risk_tier) }}</td><td>{{ r.phase or '' }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Nothing to approve.</td></tr>{% endfor %}
+    </table>
+    {% if drafts|length > 15 %}<p class="small"><a href="/requirements?status=DRAFT">All {{ drafts|length }} drafts →</a></p>{% endif %}
+  </div>
+</div>
+<div class="card">
+  <h2 style="margin-top:0">Latest events</h2>
+  <table><tr><th>When</th><th>Subject</th><th>Event</th><th>Actor</th></tr>
+  {% for e in events %}<tr><td>{{ ts(e.ts) }}</td><td>{{ e.subject_type }} <span class="mono">{{ e.subject_id }}</span></td>
+  <td>{{ e.kind }}{% if e.to_status %} {% if e.from_status %}{{ chip(e.from_status) }} → {% endif %}{{ chip(e.to_status) }}{% endif %}</td><td class="small">{{ e.actor }}</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

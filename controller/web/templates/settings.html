@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Settings</h1>
+<div class="grid g2">
+<div class="card"><h2 style="margin-top:0">Products</h2>
+  <p class="small muted">A product is a repository the factory works on. <b>software-factory</b> is the factory itself (self-hosting). <code>git_credential_id</code> selects which Databricks Git credential the sandbox uses to push (needs write access to the repo).</p>
+  {% for p in products %}
+  <form method="post" action="/products" class="card">
+    <div class="grid g2">
+      <div><label>ID</label><input type="text" name="id" value="{{ p.id }}" readonly></div>
+      <div><label>Name</label><input type="text" name="name" value="{{ p.name }}"></div>
+      <div><label>Repository URL</label><input type="text" name="repo_url" value="{{ p.repo_url }}"></div>
+      <div><label>Default branch</label><input type="text" name="default_branch" value="{{ p.default_branch }}"></div>
+      <div><label>Git credential id</label><input type="text" name="git_credential_id" value="{{ p.git_credential_id or '' }}"></div>
+    </div><p><button>Save</button></p></form>
+  {% endfor %}
+  <details><summary>Add product</summary>
+  <form method="post" action="/products"><div class="grid g2">
+    <div><label>ID</label><input type="text" name="id" required></div><div><label>Name</label><input type="text" name="name" required></div>
+    <div><label>Repository URL</label><input type="text" name="repo_url" required></div><div><label>Default branch</label><input type="text" name="default_branch" value="main"></div>
+    <div><label>Git credential id</label><input type="text" name="git_credential_id"></div></div><p><button class="primary">Add</button></p></form></details>
+</div>
+<div class="card"><h2 style="margin-top:0">Runtime</h2>
+  <div class="kv small">
+    <div>Identity</div><div>{{ actor.identity }} {{ '(user token present)' if actor.token else '(no user token)' }}</div>
+    <div>Lakebase schema</div><div>{{ settings.db_schema }}</div>
+    <div>Lakebase endpoint</div><div>{{ settings.lakebase_endpoint or settings.pg_url and 'FACTORY_PG_URL' }}</div>
+    <div>Omnigent API</div><div>{{ settings.omnigent_base }}</div>
+    <div>Omnigent project</div><div>{{ settings.omnigent_project_id or '—' }}</div>
+    <div>Dispatch identity</div><div>{{ settings.dispatch_auth }}</div>
+    <div>UC traceability</div><div>{{ settings.uc_schema }}</div>
+    <div>Agent identities</div><div>{{ settings.agent_identities|join(', ') or '—' }}</div>
+    <div>Bootstrap</div><div class="mono">{{ bootstrap|tojson }}</div>
+  </div>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Software Factory{% endblock %}</title><link rel="stylesheet" href="/static/style.css?v=2"></head>
+<body>
+<header>
+  <div class="brand">🏭 Software <span>Factory</span></div>
+  {% set p = request.url.path %}
+  <nav>
+    <a href="/" class="{{ 'on' if p == '/' }}">Console</a>
+    <a href="/requirements" class="{{ 'on' if p.startswith('/requirements') }}">Requirements</a>
+    <a href="/work-items" class="{{ 'on' if p.startswith('/work-items') }}">Work items</a>
+    <a href="/work-orders" class="{{ 'on' if p.startswith('/work-orders') }}">Work orders</a>
+    <a href="/events" class="{{ 'on' if p.startswith('/events') }}">Audit log</a>
+    <a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">Settings</a>
+  </nav>
+  <div class="who">{{ actor.identity }}</div>
+</header>
+<main>
+  {% if bootstrap_error %}<div class="flash err">Bootstrap failed: {{ bootstrap_error }}</div>{% endif %}
+  {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+  {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body></html>

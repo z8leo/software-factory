@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% from "_macros.html" import chip, risk, ts %}
+{% block content %}
+<div class="actions" style="justify-content:space-between"><h1>{{ wi.id }} · {{ wi.title }}</h1><div>{{ chip(wi.status) }} {{ risk(wi.risk_tier) }}</div></div>
+<div class="grid g2">
+<div class="card">
+  <div class="kv"><div>Product</div><div>{{ wi.product_id }}</div><div>Source</div><div>{{ wi.source }} {{ wi.source_ref or '' }}</div>
+  <div>Created</div><div>{{ wi.created_by }} {{ ts(wi.created_at) }}</div><div>Labels</div><div>{{ wi.labels|join(', ') or '—' }}</div>
+  <div>Risk reasons</div><div class="small">{{ wi.risk_reasons|join(' · ') }}</div></div>
+  <h3>Description</h3><pre>{{ wi.description or '(none)' }}</pre>
+  <h3>Linked requirements</h3>
+  <ul class="tight">{% for rid in wi.req_ids %}{% set r = reqs.get(rid) %}<li><a href="/requirements/{{ rid }}">{{ rid }}</a> {% if r %}{{ r.title }} — latest v{{ r.version }} {{ chip(r.status) }}{% if r.approved_version %} · approved v{{ r.approved_version }}{% else %} <span class="warn">no approved version</span>{% endif %}{% endif %}</li>{% else %}<li class="muted">none (only allowed for small risk)</li>{% endfor %}</ul>
+  <form method="post" action="/work-items/{{ wi.id }}/work-order"><button class="primary">Create work order (pins approved versions)</button></form>
+</div>
+<div>
+  <div class="card"><h2 style="margin-top:0">Work orders</h2>
+    <ul class="tight">{% for w in wos %}<li><a href="/work-orders/{{ w.id }}">{{ w.id }}</a> rev {{ w.revision }} {{ chip(w.status) }}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul></div>
+  <div class="card"><h2 style="margin-top:0">Override risk tier (human)</h2>
+    <form method="post" action="/work-items/{{ wi.id }}/risk" class="grid g2">
+      <div><label>Tier</label><select name="tier">{% for t in ['small','medium','large','legacy'] %}<option {{ 'selected' if wi.risk_tier == t }}>{{ t }}</option>{% endfor %}</select></div>
+      <div><label>Reason</label><input type="text" name="reason" required></div>
+      <div><button>Override</button></div></form></div>
+  <div class="card"><h2 style="margin-top:0">Events</h2><ul class="tight small">{% for e in events %}<li>{{ ts(e.ts) }} {{ e.kind }} · {{ e.actor }} · <span class="mono">{{ e.payload|tojson }}</span></li>{% endfor %}</ul></div>
+</div></div>
+{% endblock %}

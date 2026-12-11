@@ -1,0 +1,14 @@
+[project]
+name = "software-factory"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "AI software factory control plane on Databricks (controller app, policies, jobs)"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["req(id): the requirement this test proves (used for per-requirement evidence)"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

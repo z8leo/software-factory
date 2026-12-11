@@ -1,0 +1,18 @@
+# Policy set for large / risky / legacy work. Concept §5.3 / §9.1.
+# Propose-only: the agent may open a DRAFT PR, never more. Human gates between
+# every stage.
+name: propose-only
+autonomy: propose-only
+risk_tiers: [large, legacy]
+paths:
+  allow: ["**"]
+  deny: ["infra/**", "databricks.yml", "app.yaml", "controller/factory/migrations/**"]
+commands: [pytest, ruff, "git", "gh pr create --draft"]
+network: gateway-only
+context_sources: [requirements_mcp, genie_one]
+outputs_required: [pr, unit_tests, verification_report, design_note]
+budget_usd: 40
+reviewers: ["agent:security-review", "agent:reviewer", "human:codeowner"]
+auto_dispatch: false
+draft_pr_only: true
+max_session_minutes: 240

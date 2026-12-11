@@ -1,0 +1,9 @@
+{% macro chip(s) %}<span class="chip s-{{ s }}">{{ s }}</span>{% endmacro %}
+{% macro risk(r) %}<span class="chip r-{{ r }}">{{ r }}</span>{% endmacro %}
+{% macro ts(t) %}{% if t %}<span class="muted small">{{ t.strftime('%Y-%m-%d %H:%M') }}</span>{% endif %}{% endmacro %}
+{% macro pipeline(status, main) %}
+<div class="pipeline">{% set ns = namespace(seen=false) %}
+{% for s in main %}{% if s == status %}{% set ns.seen = true %}<span class="step now">{{ s }}</span>{% elif not ns.seen and status in main %}<span class="step done">{{ s }}</span>{% else %}<span class="step">{{ s }}</span>{% endif %}{% endfor %}
+{% if status not in main %}<span class="chip s-{{ status }}">{{ status }}</span>{% endif %}
+</div>
+{% endmacro %}

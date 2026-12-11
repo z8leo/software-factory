@@ -1,0 +1,10 @@
+# Humans own the factory. Guardrails need a codeowner review (concept §8.5).
+*                   @z8leo
+/AGENTS.md          @z8leo
+/.github/           @z8leo
+/specs/             @z8leo
+/policies/          @z8leo
+/agents/            @z8leo
+/gateway/           @z8leo
+/schemas/           @z8leo
+/controller/factory/migrations/ @z8leo
