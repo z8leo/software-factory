@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ValidationError
 
-from .factory.config import load_settings
+from .factory.config import REPO_ROOT, load_settings
 from .factory.db import Database
 from .factory.github import GitHubClient, verify_signature
 from .factory.mcp import handle as mcp_handle
@@ -358,6 +358,12 @@ def reconcile_now(request: Request):
 @app.get("/events", response_class=HTMLResponse)
 def events_page(request: Request):
     return render(request, "events.html", events=factory().events(limit=300, project_id=current_project(request)))
+
+
+@app.get("/overview", response_class=HTMLResponse)
+def overview():
+    """Concept & implementation overview (docs/software-factory-overview.html)."""
+    return HTMLResponse((REPO_ROOT / "docs" / "software-factory-overview.html").read_text())
 
 
 @app.get("/metrics", response_class=HTMLResponse)

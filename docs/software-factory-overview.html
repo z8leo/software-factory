@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software Factory on Databricks — how it works</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#e3e5e8; --bg:#f7f7f8; --card:#fff; --accent:#ff3621;
+    --blue:#2272b4; --blue-bg:#e3eefa; --green:#1f7a3a; --green-bg:#dcf3e3; --amber:#9a5b00; --amber-bg:#fff4dc;
+    --red:#b42318; --red-bg:#fde7e5; --grey-bg:#eef1f4; --violet:#5b3fb5; --violet-bg:#eee9fb; }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg) }
+  header.hero { background:#1b1f24; color:#fff; padding:44px 24px 36px }
+  header.hero .in, main { max-width:1180px; margin:0 auto }
+  header.hero h1 { margin:0 0 8px; font-size:30px; letter-spacing:-.01em } header.hero h1 span { color:var(--accent) }
+  header.hero p { margin:0; color:#c9cfd6; max-width:820px }
+  nav.toc { margin-top:18px; display:flex; flex-wrap:wrap; gap:8px }
+  nav.toc a { color:#fff; background:#2a3038; border:1px solid #3c444e; padding:4px 10px; border-radius:14px; font-size:13px; text-decoration:none }
+  main { padding:10px 24px 80px }
+  section { margin-top:38px } h2 { font-size:22px; margin:0 0 6px } h3 { font-size:16px; margin:18px 0 6px }
+  .lead { color:var(--muted); margin:0 0 16px; max-width:900px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px }
+  .grid { display:grid; gap:14px } .g2 { grid-template-columns:1fr 1fr } .g3 { grid-template-columns:repeat(3,1fr) } .g4 { grid-template-columns:repeat(4,1fr) }
+  @media (max-width:900px) { .g2,.g3,.g4 { grid-template-columns:1fr } }
+  table { width:100%; border-collapse:collapse; font-size:14px } th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { font-size:12px; text-transform:uppercase; letter-spacing:.03em; color:var(--muted) }
+  code { font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--grey-bg); padding:1px 5px; border-radius:4px }
+  .pill { display:inline-block; padding:1px 9px; border-radius:11px; font-size:12px; font-weight:600; white-space:nowrap }
+  .human { background:var(--amber-bg); color:var(--amber) } .auto { background:var(--green-bg); color:var(--green) }
+  .agent { background:var(--violet-bg); color:var(--violet) } .ctl { background:var(--blue-bg); color:var(--blue) }
+  .bad { background:var(--red-bg); color:var(--red) } .grey { background:var(--grey-bg); color:var(--muted) }
+  /* value chain */
+  .chain { display:flex; flex-wrap:wrap; align-items:stretch; gap:0 }
+  .chain .step { flex:1 1 140px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; position:relative; margin-right:22px; min-width:140px }
+  .chain .step:not(:last-child)::after { content:"→"; position:absolute; right:-19px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:18px }
+  .chain .step b { display:block; font-size:14px } .chain .step small { color:var(--muted) }
+  /* stage table */
+  .stages td:first-child { font-weight:600; white-space:nowrap }
+  /* state machine */
+  .sm { display:flex; flex-wrap:wrap; gap:6px 0; align-items:center }
+  .sm .st { padding:6px 10px; border-radius:6px; font:600 12px ui-monospace,Menlo,monospace; border:1px solid transparent }
+  .sm .arr { color:var(--muted); padding:0 6px; font-size:12px; text-align:center; line-height:1.1 }
+  .sm .arr small { display:block; font-size:10px }
+  .side { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px }
+  /* architecture */
+  .arch { display:grid; grid-template-columns: 1fr 1.25fr 1fr; gap:16px; align-items:start }
+  @media (max-width:1000px) { .arch { grid-template-columns:1fr } }
+  .box { border-radius:10px; padding:12px 14px; border:1px solid var(--line); background:var(--card) }
+  .box h4 { margin:0 0 4px; font-size:14px } .box p { margin:0; font-size:13px; color:var(--muted) }
+  .box.app { border-color:#9cc3e6; background:#f3f8fd } .box.data { border-color:#b9dcc4; background:#f3faf5 }
+  .box.agentic { border-color:#cdbff2; background:#f7f4fe } .box.ext { border-color:#e6d2a5; background:#fdf9f0 }
+  .stack > .box + .box { margin-top:10px }
+  .flowlist { counter-reset:f; list-style:none; padding:0; margin:0 }
+  .flowlist li { counter-increment:f; position:relative; padding:8px 0 8px 40px; border-bottom:1px dashed var(--line) }
+  .flowlist li::before { content:counter(f); position:absolute; left:0; top:8px; width:26px; height:26px; border-radius:50%; background:var(--blue); color:#fff; font-weight:700; font-size:13px; display:flex; align-items:center; justify-content:center }
+  .defense { display:grid; grid-template-columns:repeat(4,1fr); gap:10px } @media (max-width:900px){ .defense{grid-template-columns:1fr 1fr} }
+  .defense .layer { border-left:4px solid var(--blue); background:var(--card); border-radius:6px; padding:10px 12px; font-size:13.5px }
+  .defense .layer b { display:block; margin-bottom:2px }
+  .muted { color:var(--muted) } .small { font-size:13px }
+  footer { color:var(--muted); font-size:12px; text-align:center; padding:30px }
+  .kicker { text-transform:uppercase; letter-spacing:.08em; font-size:11px; font-weight:700; color:var(--accent) }
+</style>
+</head>
+<body>
+<header class="hero"><div class="in">
+  <div class="kicker">Concept &amp; implementation · v1 · supertelco-fevm</div>
+  <h1>🏭 Software Factory on <span>Databricks</span></h1>
+  <p>An agentic SDLC where AI agents do the mechanical work — building, testing, reviewing — inside disposable sandboxes,
+    while humans own intent, risk and every merge and release. Specs are the control plane; evidence, not claims, decides what is done.</p>
+  <nav class="toc">
+    <a href="#principles">Principles</a><a href="#chain">Value chain</a><a href="#stages">Stages &amp; gates</a><a href="#tiers">Risk tiers</a>
+    <a href="#lifecycle">Work-order lifecycle</a><a href="#arch">Architecture</a><a href="#dispatch">Dispatch flow</a>
+    <a href="#guardrails">Guardrails</a><a href="#gate">Evidence gate</a><a href="#data">Data model</a><a href="#code">Code map</a><a href="#status">Status</a>
+  </nav>
+</div></header>
+
+<main>
+
+<section id="principles">
+  <h2>1 · Principles</h2>
+  <p class="lead">Two orchestration layers: the <b>factory control plane</b> (built here) decides <i>what</i> work may happen;
+    <b>Omnigent</b> decides <i>how</i> agents run it.</p>
+  <div class="grid g4">
+    <div class="card"><b>Specs are the control plane</b><p class="small muted">Agents get bounded work orders pinned to approved requirement versions — never open-ended repo access.</p></div>
+    <div class="card"><b>Humans own intent</b><p class="small muted">Humans approve requirements, specs, reviews and releases. Agents never approve their own work or acceptance criteria.</p></div>
+    <div class="card"><b>Evidence, not claims</b><p class="small muted">A deterministic gate (no LLM) checks tests, scope and outputs per requirement and per repository.</p></div>
+    <div class="card"><b>Isolated, governed execution</b><p class="small muted">One disposable Databricks Sandbox per work order; models and tools only through Unity Gateway; every action audited.</p></div>
+  </div>
+</section>
+
+<section id="chain">
+  <h2>2 · Value chain</h2>
+  <p class="lead">Every change follows the same path from business intent to a gated release.</p>
+  <div class="chain">
+    <div class="step"><b>Business intent</b><small>work item: UI or GitHub issue</small></div>
+    <div class="step"><b>Approved spec</b><small>requirement vN, EARS acceptance criteria</small></div>
+    <div class="step"><b>Bounded work order</b><small>pinned versions, paths, budget, policies</small></div>
+    <div class="step"><b>Agent run</b><small>Omnigent session in a sandbox</small></div>
+    <div class="step"><b>Independent checks</b><small>CI, scope check, reviewer agent</small></div>
+    <div class="step"><b>Evidence gate</b><small>deterministic pass/fail</small></div>
+    <div class="step"><b>Gated release</b><small>human merge &amp; deploy</small></div>
+  </div>
+</section>
+
+<section id="stages">
+  <h2>3 · Stages, roles and gates</h2>
+  <div class="card">
+  <table class="stages">
+    <tr><th>Stage</th><th>Who</th><th>Output</th><th>Gate</th><th>In v1</th></tr>
+    <tr><td>0 Intake</td><td><span class="pill ctl">rules</span></td><td>Work item, risk tier with reasons</td><td><span class="pill auto">automatic</span></td><td>UI form; GitHub issues labelled <code>factory</code> (polled); signed webhook endpoint</td></tr>
+    <tr><td>1 Spec</td><td><span class="pill human">human</span> (+ spec agent drafts)</td><td>Requirement version, acceptance criteria, non-goals, verification</td><td><span class="pill human">human approves</span></td><td>Versioned registry, EARS lint, YAML import/export</td></tr>
+    <tr><td>2 Plan</td><td><span class="pill ctl">compiler</span></td><td>Work order + CEL policies + policy hash</td><td><span class="pill human">spec approval</span></td><td>Policy sets per risk tier; target repositories</td></tr>
+    <tr><td>3 Build</td><td><span class="pill agent">builder agent</span></td><td>Branch <code>wo/&lt;WO&gt;</code>, code, tests, PR per repo</td><td><span class="pill ctl">session policies</span></td><td>Claude Code in an Omnigent managed sandbox</td></tr>
+    <tr><td>4 Verify</td><td>CI + <span class="pill ctl">monitor</span></td><td>Tests, scope check, per-requirement evidence</td><td><span class="pill auto">evidence gate</span></td><td>GitHub Actions + <code>factory/evidence-gate</code> status</td></tr>
+    <tr><td>5 Review</td><td><span class="pill agent">reviewer agent</span> + <span class="pill human">human</span></td><td>Verdicts</td><td><span class="pill human">human approves</span>, codeowner merges</td><td>Codex reviewer (other model family), read-only</td></tr>
+    <tr><td>6 Release</td><td><span class="pill human">human</span></td><td>Deployment record</td><td><span class="pill human">human</span></td><td><code>databricks bundle deploy</code> + “Record release”</td></tr>
+    <tr><td>7–8 Operate / learn</td><td>—</td><td>Metrics, incidents → requirements</td><td>reviewed as PRs</td><td>Metrics page; evals planned</td></tr>
+  </table></div>
+</section>
+
+<section id="tiers">
+  <h2>4 · Autonomy by risk tier</h2>
+  <p class="lead">The risk tier comes from versioned, deterministic rules (keywords, labels, linked requirements — never lower than the
+    riskiest linked requirement). It selects a policy set in <code>policies/</code>.</p>
+  <div class="grid g3">
+    <div class="card"><span class="pill auto">small → auto</span><p class="small">Fixes, docs, tests, dependency bumps. No requirement needed (the description is the spec). Reconcile dispatches automatically. Human gate: merge.</p><p class="small muted">Budget $10 · reviewers: codeowner</p></div>
+    <div class="card"><span class="pill human">medium → supervised</span><p class="small">Features. Needs approved requirements. Human dispatches. Agent reviewer + human. Deploy config denied.</p><p class="small muted">Budget $25 · reviewers: agent + codeowner</p></div>
+    <div class="card"><span class="pill bad">large / legacy → propose-only</span><p class="small">Auth, payments, migrations, legacy. Draft PR only, human gate between every stage, migrations denied by default.</p><p class="small muted">Budget $40 · reviewers: security agent + reviewer + codeowner</p></div>
+  </div>
+</section>
+
+<section id="lifecycle">
+  <h2>5 · Work-order lifecycle</h2>
+  <p class="lead">A single state machine (<code>controller/factory/states.py</code>). Every transition goes through one function with an
+    optimistic lock and writes an audit event. <span class="pill human">human</span> marks transitions only a human may make.</p>
+  <div class="card">
+    <div class="sm">
+      <span class="st" style="background:var(--grey-bg)">DRAFT</span><span class="arr">→<small>human</small></span>
+      <span class="st" style="background:var(--blue-bg)">SPEC_APPROVED</span><span class="arr">→<small>compile</small></span>
+      <span class="st" style="background:var(--blue-bg)">COMPILED</span><span class="arr">→<small>dispatch</small></span>
+      <span class="st" style="background:var(--blue-bg)">DISPATCHED</span><span class="arr">→<small>session runs</small></span>
+      <span class="st" style="background:var(--blue-bg)">RUNNING</span><span class="arr">→<small>PR found</small></span>
+      <span class="st" style="background:var(--blue-bg)">PR_OPEN</span><span class="arr">→<small>gate passes</small></span>
+      <span class="st" style="background:var(--green-bg)">VERIFIED</span><span class="arr">→<small>human</small></span>
+      <span class="st" style="background:var(--green-bg)">APPROVED</span><span class="arr">→<small>codeowner merges</small></span>
+      <span class="st" style="background:var(--green-bg)">MERGED</span><span class="arr">→<small>human</small></span>
+      <span class="st" style="background:var(--green-bg)">RELEASED</span>
+    </div>
+    <div class="side">
+      <span class="pill bad">BLOCKED_EVIDENCE</span><span class="small muted">gate fails (missing/failing evidence, out-of-scope files)</span>
+      <span class="pill bad">ESCALATED</span><span class="small muted">session failed, idle without PR, timeout or over budget → human resets for a new session</span>
+      <span class="pill bad">STALE</span><span class="small muted">a newer requirement version was approved → human recompiles</span>
+      <span class="pill grey">CANCELLED</span>
+    </div>
+  </div>
+</section>
+
+<section id="arch">
+  <h2>6 · Architecture on Databricks</h2>
+  <p class="lead">The controller is a stateless Databricks App; Lakebase is the only operational state store; a Lakeflow Job reconciles
+    desired and actual state and is the dispatcher; Omnigent runs agents in sandboxes; GitHub holds code and gates.</p>
+  <div class="arch">
+    <div class="stack">
+      <div class="box ext"><h4>Engineers</h4><p>Factory console (browser) — requirements, work items, approvals, reviews, releases</p></div>
+      <div class="box ext"><h4>GitHub</h4><p><code>z8leo/software-factory</code> · PRs on <code>wo/*</code> · Actions CI · CODEOWNERS · <code>factory/evidence-gate</code> status · issues labelled <code>factory</code></p></div>
+      <div class="box ext"><h4>Unity Gateway</h4><p>Only path to models and MCP tools (Genie One, DBSQL, requirements MCP) · per-role allowlists · usage logs</p></div>
+    </div>
+    <div class="stack">
+      <div class="box app"><h4>Factory controller — Databricks App <code>software-factory</code></h4>
+        <p>FastAPI + server-rendered UI. Intake · requirement registry · work-order compiler (CEL) · evidence API &amp; gate · review/release ·
+          metrics · read-only requirements MCP (<code>/mcp</code>). Identity from the Apps proxy. Never calls Omnigent itself.</p></div>
+      <div class="box app"><h4>Reconcile &amp; dispatch — Lakeflow Job <code>software-factory-reconcile</code></h4>
+        <p>Every 15 min + on demand (triggered by the app). Runs as the dispatch identity: polls GitHub issues, dispatches requested/auto work orders,
+          monitors sessions &amp; PRs, collects evidence, dispatches reviewer agents, applies the gate. Idempotent.</p></div>
+      <div class="box data"><h4>Lakebase Postgres — project <code>software-factory</code>, schema <code>factory</code></h4>
+        <p>Projects &amp; repos · requirements · work items · work orders · dispatches (idempotency keys) · agent runs · evidence · reviews ·
+          approvals · budgets · append-only events</p></div>
+      <div class="box data"><h4>Unity Catalog — <code>supertelco_us_east_2_catalog.software_factory</code></h4>
+        <p>Lakehouse Sync (CDC) history tables → traceability views (requirement ↔ work order ↔ run ↔ commit ↔ evidence ↔ review) and
+          <code>factory_metrics</code> for AI/BI &amp; Genie</p></div>
+    </div>
+    <div class="stack">
+      <div class="box agentic"><h4>Omnigent (Databricks-managed)</h4><p>Sessions per work order · CEL session policies enforced on every native tool call · cost-budget policy · PR tracking · project <i>software-factory</i></p></div>
+      <div class="box agentic"><h4>Databricks Sandbox (one per session)</h4><p>Target repositories cloned (multi-repo) · builder = Claude Code · reviewer = Codex · pushes <code>wo/&lt;WO&gt;</code> with the project's Git credential</p></div>
+      <div class="box agentic"><h4>Agent roles (<code>agents/*.yaml</code>)</h4><p><b>builder</b> implements one work order · <b>reviewer</b> read-only verdict on a different model family · <b>spec</b> drafts requirements (proposal only)</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="dispatch">
+  <h2>7 · One work order, end to end</h2>
+  <div class="grid g2">
+    <div class="card"><ol class="flowlist">
+      <li><span class="pill human">human</span> creates a <b>work item</b> (or labels a GitHub issue <code>factory</code>); rules assign the risk tier.</li>
+      <li><span class="pill human">human</span> approves the linked <b>requirement versions</b>; creates a <b>work order</b> choosing target repositories.</li>
+      <li><span class="pill human">human</span> reviews the compiled spec, CEL policies and agent prompt → <b>Approve spec</b> → <code>COMPILED</code>.</li>
+      <li><span class="pill human">human</span> clicks <b>Dispatch</b>: the app records a <code>REQUESTED</code> dispatch and triggers the job (small tier: automatic).</li>
+      <li><span class="pill ctl">job</span> creates an Omnigent <b>managed session</b> (repos cloned), attaches policies, then sends the work order as first message.</li>
+    </ol></div>
+    <div class="card"><ol class="flowlist" start="6" style="counter-reset:f 5">
+      <li><span class="pill agent">builder</span> works on <code>wo/&lt;WO&gt;</code>, runs tests, opens one PR per repository with a verification report.</li>
+      <li><span class="pill ctl">monitor</span> finds the PRs; records <code>pr</code>, <code>scope_check</code>, <code>unit_tests</code>, <code>verification_report</code>; CI posts per-requirement evidence.</li>
+      <li><span class="pill agent">reviewer</span> (Codex) reviews each PR head commit read-only and ends with <code>VERDICT:</code>.</li>
+      <li><span class="pill auto">gate</span> passes → <code>VERIFIED</code>; <span class="pill human">human</span> approves → <code>APPROVED</code>; codeowner merges → <code>MERGED</code>.</li>
+      <li><span class="pill human">human</span> deploys with the bundle and records the release → <code>RELEASED</code>; metrics update.</li>
+    </ol></div>
+  </div>
+  <p class="small muted">Why the job dispatches (ADR 0002): the app's on-behalf-of token has no Omnigent scope, and sessions created by the app's service principal would be
+    invisible to the engineer and lack a Git credential. The app only holds <code>CAN_MANAGE_RUN</code> on the job.</p>
+</section>
+
+<section id="guardrails">
+  <h2>8 · Guardrails in depth</h2>
+  <p class="lead">Agents can't edit their guardrails (<code>AGENTS.md</code>, <code>.github/</code>, <code>CODEOWNERS</code>, <code>specs/</code>, <code>policies/</code>,
+    <code>agents/</code>, <code>gateway/</code>, <code>schemas/</code>), can't merge, force-push, push to the default branch or deploy. Several independent layers enforce this.</p>
+  <div class="defense">
+    <div class="layer"><b>1 · Session policies (CEL)</b>Compiled per work order; deny writes to denied paths / outside allowed paths, dangerous git &amp; deploy commands, shell writes into guardrails. Verified in a real sandbox.</div>
+    <div class="layer" style="border-color:var(--violet)"><b>2 · Cost budget</b>Omnigent <code>cost_budget</code> policy asks at 80% and stops at 100%; the monitor escalates over-budget work orders.</div>
+    <div class="layer" style="border-color:var(--green)"><b>3 · Server-side scope check</b>The controller lists each PR's changed files and fails <code>scope_check</code> on any denied path — independent of the agent.</div>
+    <div class="layer" style="border-color:var(--amber)"><b>4 · GitHub</b>CODEOWNERS on guardrails, branch protection, required <code>factory/evidence-gate</code> check, human merge.</div>
+  </div>
+  <p class="small muted" style="margin-top:10px">Prompt-injection posture: issue and work-item text is fenced as untrusted data in the prompt; it never changes risk floors, rules or policies.</p>
+</section>
+
+<section id="gate">
+  <h2>9 · The evidence gate</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3 style="margin-top:0">Passes only if…</h3>
+      <ul class="small">
+        <li>every pinned requirement has <b>passing evidence of each required verification type</b> (e.g. <code>unit_test</code>) at the head commit, in at least one repository, and is failing in none;</li>
+        <li>every <b>required output</b> (<code>pr</code>, <code>unit_tests</code>, <code>verification_report</code>, <code>scope_check</code>, …) passes <b>in every target repository</b>;</li>
+        <li>for merge: a <b>human other than the author</b> approved and no reviewer requested changes.</li>
+      </ul>
+      <p class="small muted">Pure function in <code>controller/factory/gate.py</code> — no LLM. Exposed at <code>GET /api/work-orders/{id}/gate</code> and as a GitHub commit status.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Where evidence comes from</h3>
+      <table>
+        <tr><th>Evidence</th><th>Source</th></tr>
+        <tr><td><code>pr</code>, <code>scope_check</code></td><td>run monitor (GitHub API)</td></tr>
+        <tr><td><code>unit_tests</code></td><td>CI check run named <i>tests</i> on the head commit</td></tr>
+        <tr><td><code>verification_report</code></td><td>“Verification report” section in the PR body</td></tr>
+        <tr><td><code>unit_test</code> per requirement</td><td>CI: <code>@pytest.mark.req("REQ-…")</code> → JUnit → <code>scripts/post_evidence.py</code></td></tr>
+        <tr><td><code>manual_review</code>, others</td><td>recorded by a human on the work-order page</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="data">
+  <h2>10 · Data model</h2>
+  <div class="grid g2">
+    <div class="card"><h3 style="margin-top:0">Lakebase (operational, <code>factory.*</code>)</h3>
+      <table>
+        <tr><td><code>project</code>, <code>project_repo</code></td><td>project key (requirement prefix), ≥1 repos with default branch &amp; Git credential, Omnigent project</td></tr>
+        <tr><td><code>requirement</code></td><td>(id, version) · risk · EARS acceptance criteria · non-goals · required verification · DRAFT/APPROVED/SUPERSEDED</td></tr>
+        <tr><td><code>work_item</code></td><td>source (manual / github) · risk tier + reasons · linked requirements</td></tr>
+        <tr><td><code>work_order</code></td><td>pinned <code>REQ@vN</code> refs · target repos · compiled spec · policies · policy hash · status · PRs</td></tr>
+        <tr><td><code>dispatch</code>, <code>agent_run</code></td><td>unique idempotency key per role/revision · Omnigent session · cost · run-as identity</td></tr>
+        <tr><td><code>evidence</code>, <code>commit_link</code>, <code>review_decision</code>, <code>approval</code></td><td>per repo and commit · who reported/approved</td></tr>
+        <tr><td><code>budget</code>, <code>event</code>, <code>user_setting</code></td><td>limits &amp; spend · append-only audit log (project-scoped) · selected project per user</td></tr>
+      </table></div>
+    <div class="card"><h3 style="margin-top:0">Unity Catalog (history &amp; traceability)</h3>
+      <p class="small">Lakehouse Sync streams every change as <code>lb_&lt;table&gt;_history</code> (SCD2). Views in <code>schemas/uc/traceability_views.sql</code>:</p>
+      <ul class="small">
+        <li>latest-state views per table (<code>requirement</code>, <code>work_order</code>, <code>project</code>, …)</li>
+        <li><code>traceability</code>: project → requirement@version → work order → agent run → repo/commit → evidence → review</li>
+        <li><code>requirements_without_evidence</code>, <code>factory_metrics</code> (merge rate, rework, spend per project)</li>
+      </ul>
+      <p class="small muted">Requirements schema: <code>schemas/requirement.schema.json</code>. Work order shape: concept §9.1, produced by <code>compiler.py</code>.</p></div>
+  </div>
+</section>
+
+<section id="code">
+  <h2>11 · Code map (<code>github.com/z8leo/software-factory</code>)</h2>
+  <div class="card"><table>
+    <tr><th>Path</th><th>What</th></tr>
+    <tr><td><code>controller/app.py</code></td><td>FastAPI app: pages, forms, JSON API, webhook, <code>/mcp</code>; identity from Apps proxy headers</td></tr>
+    <tr><td><code>controller/factory/service.py</code></td><td>The only writer of control-plane state: projects, requirements, intake, work orders, dispatch, monitor, reviewer, evidence, review/release, reconcile, metrics</td></tr>
+    <tr><td><code>controller/factory/compiler.py</code></td><td>Work order + CEL policies (builder, reviewer) + cost budget + policy hash + prompts</td></tr>
+    <tr><td><code>controller/factory/{states,gate,risk,requirements}.py</code></td><td>Pure, deterministic core: state machine, evidence gate, risk rules, requirement model &amp; EARS lint</td></tr>
+    <tr><td><code>controller/factory/{omnigent,github,mcp,db}.py</code></td><td>Omnigent REST client · read-only GitHub client · requirements MCP · Lakebase pool with OAuth token refresh</td></tr>
+    <tr><td><code>controller/factory/migrations/</code></td><td>Forward-only SQL (<code>001_init</code>, <code>002_projects</code>), applied at app start</td></tr>
+    <tr><td><code>jobs/reconcile.py</code></td><td>Lakeflow Job entry: reconcile &amp; dispatch as the job identity</td></tr>
+    <tr><td><code>policies/</code>, <code>agents/</code>, <code>gateway/</code></td><td>Factory-as-code (human-owned): policy sets per tier, agent roles, Unity Gateway allowlists</td></tr>
+    <tr><td><code>databricks.yml</code></td><td>Asset Bundle: app (Lakebase resource, config) + reconcile job (schedule, permissions)</td></tr>
+    <tr><td><code>.github/workflows/ci.yml</code>, <code>scripts/post_evidence.py</code></td><td>Tests, per-requirement evidence, <code>factory/evidence-gate</code> status</td></tr>
+    <tr><td><code>tests/</code></td><td>108 tests: embedded Postgres, fake Omnigent/GitHub, CEL policies evaluated with the same engine Omnigent uses</td></tr>
+  </table></div>
+</section>
+
+<section id="status">
+  <h2>12 · Status &amp; next steps</h2>
+  <div class="grid g2">
+    <div class="card"><h3 style="margin-top:0">Done</h3>
+      <ul class="small">
+        <li>App, Lakebase, reconcile job deployed in <b>supertelco-fevm</b>; code on <code>main</code>, CI green.</li>
+        <li>All v1 requirements implemented (archived in <code>docs/archive/factory-requirements-v1.yaml</code>).</li>
+        <li>Guardrail policies verified in a real Omnigent sandbox; first work order dispatched end-to-end.</li>
+      </ul></div>
+    <div class="card"><h3 style="margin-top:0">Open</h3>
+      <ul class="small">
+        <li>Enable Lakehouse Sync (needs a non-delegated identity), then create the UC views.</li>
+        <li>Register <code>/mcp</code> in Unity Gateway; add CI secrets; make <code>factory/evidence-gate</code> required.</li>
+        <li>Phase 2+: per-role service principals, evals from the backlog, Jira intake, reverse-documentation agents.</li>
+      </ul></div>
+  </div>
+</section>
+</main>
+<footer>Software Factory · generated 2026-12-11 · concept: docs/concept/software-factory-summary.md · decisions: docs/adr/</footer>
+</body>
+</html>

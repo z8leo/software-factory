@@ -136,3 +136,9 @@ def test_mcp_and_webhook_endpoints(client):
     assert {t["name"] for t in r.json()["result"]["tools"]} == {"get_work_order", "get_requirement"}
     assert client.post("/api/webhooks/github", content=b"{}", headers={"x-github-event": "issues"}).status_code == 401
     assert client.get("/metrics", headers=H).status_code == 200
+
+
+def test_overview_page(client):
+    r = client.get("/overview")
+    assert r.status_code == 200 and "Work-order lifecycle" in r.text and "Guardrails in depth" in r.text
+    assert 'href="/overview"' in client.get("/", headers=H).text
