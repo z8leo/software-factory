@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% from "_macros.html" import risk %}
+{% block content %}
+<h1>Factory metrics {% if current %}<span class="muted small">— {{ current }}</span>{% endif %}</h1>
+<p class="muted small">Computed from Lakebase (REQ-FAC-101); the same numbers are available as Unity Catalog views over the Lakehouse Sync history (<code>schemas/uc/traceability_views.sql</code>).</p>
+<div class="grid g4">
+  <div class="card"><div class="muted small">Merge rate (merged / dispatched)</div><div class="stat">{{ '%.0f%%'|format(m.merge_rate * 100) if m.merge_rate is not none else '—' }}</div><div class="small muted">{{ m.merged }} merged · {{ m.dispatched }} dispatched</div></div>
+  <div class="card"><div class="muted small">Rework (revisions per work item)</div><div class="stat">{{ m.avg_revisions_per_work_item or '—' }}</div><div class="small muted">{{ m.escalations }} escalations · {{ m.change_requests }} change requests</div></div>
+  <div class="card"><div class="muted small">Agent spend</div><div class="stat">${{ m.total_spent_usd }}</div><div class="small muted">{{ m.work_orders }} work orders</div></div>
+  <div class="card"><div class="muted small">Approved requirements without passing evidence</div><div class="stat">{{ m.requirements_without_evidence|length }}</div></div>
+</div>
+<div class="grid g2">
+  <div class="card"><h2 style="margin-top:0">Cost per requirement</h2>
+    <table><tr><th>Requirement</th><th>USD</th></tr>{% for k, v in m.cost_per_requirement.items() %}<tr><td><a href="/requirements/{{ k }}">{{ k }}</a></td><td>{{ v }}</td></tr>{% else %}<tr><td colspan="2" class="muted">no spend recorded yet</td></tr>{% endfor %}</table></div>
+  <div class="card"><h2 style="margin-top:0">Requirements without evidence</h2>
+    <table><tr><th>Requirement</th><th>Title</th><th>Risk</th></tr>{% for r in m.requirements_without_evidence %}<tr><td><a href="/requirements/{{ r.id }}">{{ r.id }}@v{{ r.version }}</a></td><td>{{ r.title }}</td><td>{{ risk(r.risk_tier) }}</td></tr>{% else %}<tr><td colspan="3" class="muted">none</td></tr>{% endfor %}</table></div>
+</div>
+{% endblock %}

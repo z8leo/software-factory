@@ -34,3 +34,4 @@ button:hover { filter:brightness(.96) } .actions { display:flex; flex-wrap:wrap;
 .warn { color:var(--warn) } ul.tight { margin:4px 0; padding-left:18px } ul.tight li { margin:2px 0 }
 .kv { display:grid; grid-template-columns:160px 1fr; gap:4px 12px } .kv div:nth-child(odd) { color:var(--muted) }
 details summary { cursor:pointer; color:var(--blue) }
+header .switcher select { width:auto; padding:4px 8px; background:#2a3038; color:#fff; border-color:#3c444e; font-size:13px }

@@ -6,9 +6,14 @@ on:
   pull_request:
   push:
     branches: [main]
+permissions:
+  contents: read
+  statuses: write          # report the factory/evidence-gate commit status
 jobs:
   tests:
     runs-on: ubuntu-latest
+    env:
+      HAS_FACTORY_CREDS: ${{ secrets.FACTORY_CLIENT_SECRET != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,8 +22,9 @@ jobs:
       - run: ruff check . || true
       - run: python -m pytest --junitxml=junit.xml
       - name: Post per-requirement evidence to the factory
-        if: always() && startsWith(github.head_ref, 'wo/') && env.DATABRICKS_CLIENT_SECRET != ''
+        if: always() && startsWith(github.head_ref, 'wo/') && env.HAS_FACTORY_CREDS == 'true'
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
           DATABRICKS_CLIENT_ID: ${{ secrets.FACTORY_CLIENT_ID }}
           DATABRICKS_CLIENT_SECRET: ${{ secrets.FACTORY_CLIENT_SECRET }}

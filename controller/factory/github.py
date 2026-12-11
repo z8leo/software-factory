@@ -7,6 +7,8 @@ The controller never writes to GitHub: merges are a codeowner action.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 from typing import Protocol
@@ -28,6 +30,7 @@ class GitHubAPI(Protocol):
     def get_pr(self, repo_url: str, number: int) -> dict | None: ...
     def pr_files(self, repo_url: str, number: int) -> list[str]: ...
     def check_runs(self, repo_url: str, sha: str) -> list[dict]: ...
+    def list_issues(self, repo_url: str, label: str) -> list[dict]: ...
 
 
 class GitHubClient:
@@ -63,3 +66,23 @@ class GitHubClient:
         owner, repo = owner_repo(repo_url)
         data = self._get(f"/repos/{owner}/{repo}/commits/{sha}/check-runs", {"per_page": 100}) or {}
         return data.get("check_runs", [])
+
+    def list_issues(self, repo_url: str, label: str) -> list[dict]:
+        owner, repo = owner_repo(repo_url)
+        return self._get(f"/repos/{owner}/{repo}/issues", {"labels": label, "state": "open", "per_page": 50}) or []
+
+
+def verify_signature(secret: str, body: bytes, signature_header: str | None) -> bool:
+    """Validate GitHub's ``X-Hub-Signature-256`` (HMAC-SHA256 of the raw body) in constant time."""
+    if not secret or not signature_header or not signature_header.startswith("sha256="):
+        return False
+    expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature_header)
+
+
+def gate_commit_status(gate: dict) -> dict:
+    """Map an evidence-gate result to a GitHub commit status (REQ-FAC-042)."""
+    ok = bool(gate.get("evidence_ok"))
+    missing = [m for m in gate.get("missing", []) if not m.startswith("review:")]
+    desc = "evidence complete" if ok else ("missing: " + "; ".join(missing))
+    return {"state": "success" if ok else "failure", "context": "factory/evidence-gate", "description": desc[:140]}

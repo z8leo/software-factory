@@ -1,7 +1,7 @@
 <form method="post" action="/requirements">
   <div class="grid g3">
     <div><label>ID</label><input type="text" name="id" value="{{ req.id if req else next_id }}" {{ 'readonly' if req }} required></div>
-    <div><label>Product</label><select name="product_id">{% for p in products %}<option value="{{ p.id }}" {{ 'selected' if req and req.product_id == p.id }}>{{ p.id }}</option>{% endfor %}</select></div>
+    <div><label>Project</label><select name="project_id" {{ 'disabled' if req }}>{% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if (req and req.product_id == p.id) or (not req and current == p.id) }}>{{ p.key }} · {{ p.name }}</option>{% endfor %}</select>{% if req %}<input type="hidden" name="project_id" value="{{ req.product_id }}">{% endif %}</div>
     <div><label>Risk tier</label><select name="risk_tier">{% for t in ['small','medium','large','legacy'] %}<option {{ 'selected' if (req and req.risk_tier == t) or (not req and t == 'medium') }}>{{ t }}</option>{% endfor %}</select></div>
     <div><label>Area</label><input type="text" name="area" value="{{ req.area if req and req.area else '' }}" placeholder="intake, compile, dispatch, evidence, ui, …"></div>
     <div><label>Phase</label><select name="phase"><option value=""></option>{% for ph in [1,2,3] %}<option {{ 'selected' if req and req.phase == ph }}>{{ ph }}</option>{% endfor %}</select></div>

@@ -11,8 +11,17 @@
     <a href="/work-items" class="{{ 'on' if p.startswith('/work-items') }}">Work items</a>
     <a href="/work-orders" class="{{ 'on' if p.startswith('/work-orders') }}">Work orders</a>
     <a href="/events" class="{{ 'on' if p.startswith('/events') }}">Audit log</a>
+    <a href="/metrics" class="{{ 'on' if p.startswith('/metrics') }}">Metrics</a>
     <a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">Settings</a>
   </nav>
+  <form class="switcher" method="get" action="/projects/select">
+    <input type="hidden" name="next" value="{{ request.url.path }}">
+    <select name="project" onchange="this.form.submit()" aria-label="Project">
+      <option value="" {{ 'selected' if not current }}>All projects</option>
+      {% for pr in projects %}<option value="{{ pr.id }}" {{ 'selected' if current == pr.id }}>{{ pr.key }} · {{ pr.name }}</option>{% endfor %}
+    </select>
+    <noscript><button>Switch</button></noscript>
+  </form>
   <div class="who">{{ actor.identity }}</div>
 </header>
 <main>

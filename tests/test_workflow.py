@@ -50,7 +50,7 @@ def test_dispatch_creates_one_session_with_policies_before_message(factory, omni
     assert d["status"] == "ACTIVE" and d["omnigent_session_id"] == "sess1"
     create = omnigent.sessions["sess1"]["create"]
     assert create["title"] == wo_id
-    assert create["repo_workspace"] == "https://github.com/z8leo/software-factory#main"
+    assert create["repo_workspaces"] == ["https://github.com/z8leo/software-factory#main"]
     assert create["labels"]["factory.work_order"] == wo_id
     assert omnigent.calls[0] == "create" and omnigent.calls[-1] == "message"
     assert all(c.startswith("policy:") for c in omnigent.calls[1:-1]) and len(omnigent.calls) > 3
@@ -152,7 +152,7 @@ def test_full_flow_to_release(factory, omnigent, github):
     assert factory.work_order(wo_id)["status"] == "VERIFIED"  # agent verdicts never approve
     factory.record_review(OTHER_HUMAN, wo_id, "approve", "looks good")
     assert factory.work_order(wo_id)["status"] == "APPROVED"
-    github.prs[f"wo/{wo_id}"]["merged_at"] = "2026-12-11T12:00:00Z"
+    github.prs[f"z8leo/software-factory:wo/{wo_id}"]["merged_at"] = "2026-12-11T12:00:00Z"
     assert factory.monitor(wo_id, omnigent)["status"] == "MERGED"
     with pytest.raises(FactoryError):
         factory.release(AGENT, wo_id)
@@ -200,7 +200,8 @@ def test_new_requirement_version_marks_work_orders_stale_and_recompile(factory, 
 
 @pytest.mark.req("REQ-FAC-080")
 def test_reconcile_auto_dispatches_small_and_is_idempotent(factory, omnigent):
-    wi = factory.create_work_item(HUMAN, "software-factory", "Fix typo in README")
+    wi = factory.create_work_item(HUMAN, "software-factory", "Fix typo in README",
+                                  "README says 'factroy' in the first heading; fix the spelling.")
     wo_small = factory.create_work_order(HUMAN, wi)
     factory.approve_spec(HUMAN, wo_small)
     wo_medium = compiled_wo(factory)
@@ -221,9 +222,11 @@ def test_every_action_is_attributed(factory, omnigent):
 
 
 @pytest.mark.req("REQ-FAC-092")
-def test_self_product_registered(factory):
-    p = factory.product("software-factory")
-    assert p["repo_url"] == "https://github.com/z8leo/software-factory" and p["default_branch"] == "main"
+def test_self_project_registered(factory):
+    p = factory.project("software-factory")
+    assert p["key"] == "FAC"
+    assert [(r["name"], r["repo_url"], r["default_branch"]) for r in p["repos"]] == [
+        ("software-factory", "https://github.com/z8leo/software-factory", "main")]
 
 
 @pytest.mark.req("REQ-FAC-030")
@@ -240,3 +243,10 @@ def test_human_dispatch_request_is_executed_by_reconciler(factory, omnigent):
     d = factory.work_order_detail(wo_id)["dispatches"]
     assert len(d) == 1 and d[0]["status"] == "ACTIVE" and d[0]["created_by"] == HUMAN.identity
     assert factory.reconcile(omnigent)["dispatched"] == []
+
+
+@pytest.mark.req("REQ-FAC-020")
+def test_small_item_without_requirements_needs_a_description(factory):
+    wi = factory.create_work_item(HUMAN, "software-factory", "first run", labels=["risk:small"])
+    with pytest.raises(FactoryError, match="describe the change"):
+        factory.create_work_order(HUMAN, wi)

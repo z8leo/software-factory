@@ -50,17 +50,31 @@ Risk tier → policy set: small → `auto` (merge gate only, auto-dispatch), med
 
 ```bash
 uv venv -p 3.11 .venv && uv pip install -p .venv -r requirements-dev.txt
-.venv/bin/python -m pytest          # 90 tests: embedded Postgres (pgserver), CEL policies evaluated with cel-python
+.venv/bin/python -m pytest          # 108 tests: embedded Postgres (pgserver), CEL policies evaluated with cel-python
 databricks bundle deploy && databricks bundle run software_factory
 ```
 
-## Known limits of v1 (see the backlog in the app)
+## Capabilities (all requirements in `specs/factory/requirements.yaml` are implemented)
 
-- Sessions run as the dispatch identity (the reconcile job's run-as user), not per-role service principals (Phase 2).
+| Area | What you get |
+|---|---|
+| Projects (REQ-FAC-110/111) | Projects own requirements, work items and work orders; each has ≥1 Git repo. Header switcher scopes every page (remembered per user); requirement ids use the project key. Work orders target one or more repos: one sandbox clones all of them, one PR per repo, gate per repo. |
+| Intake (010/011/012) | Manual intake; rule-based risk tier; GitHub issues labelled `factory` are polled by the reconcile job (signed webhook endpoint `/api/webhooks/github` for setups that can reach the app). |
+| Guardrails (021/022) | CEL policies per work order + server-side `scope_check`; Omnigent `cost_budget` policy enforces the work-order budget in the session (091). |
+| Review (050/051) | Codex reviewer session (different model family) per PR head commit, read-only policies, `VERDICT:` line recorded as an agent review; only a human approval moves a work order to APPROVED. |
+| Evidence (040/041/042) | Deterministic gate; CI posts per-requirement evidence and the `factory/evidence-gate` commit status (make it a required check in branch protection). |
+| Agents' requirements access (100) | Read-only MCP at `/mcp` (`get_work_order`, `get_requirement`) returning only pinned versions. |
+| Metrics (101) | `/metrics`: merge rate, rework, escalations, spend, cost per requirement, approved requirements without evidence; UC view `factory_metrics`. |
+
+## Known limits
+
+- Sessions run as the dispatch identity (the reconcile job's run-as user), not per-role service principals.
 - The app's on-behalf-of token has no Omnigent scope, so the app never calls Omnigent; the job does (ADR 0002).
-- Budgets are recorded, not enforced (REQ-FAC-091). No GitHub webhook intake yet (REQ-FAC-012); the
-  monitor polls the public GitHub API (set `FACTORY_GITHUB_TOKEN` for private repos/higher rate limits).
-- CEL command rules are a deny-list of dangerous git/deploy commands plus shell writes to guardrail paths;
-  the PR `scope_check` and CODEOWNERS are the server-side backstop.
-- Approvals trust the Apps-proxy identity. An agent running with a human's token could call the API as
-  that human; configure `FACTORY_AGENT_IDENTITIES` and move agents to service principals in Phase 2.
+- GitHub can't call the app directly (Apps require Databricks OAuth), so issue intake is polled; CI evidence needs a
+  service principal (`FACTORY_CLIENT_ID/SECRET` secrets, `FACTORY_APP_URL` variable).
+- The `/mcp` endpoint must be registered as a Unity Gateway MCP service before agents can use it.
+- Multi-repo sessions use one Git credential (the first repo's) for all repos.
+- CEL command rules are a deny-list (dangerous git/deploy commands, shell writes to guardrail paths); the PR
+  `scope_check` and CODEOWNERS are the server-side backstop. Codex `apply_patch` paths are not path-checked (the
+  builder runs on Claude; the reviewer denies `apply_patch` entirely).
+- Approvals trust the Apps-proxy identity; an agent with a human's token could call the API as that human.

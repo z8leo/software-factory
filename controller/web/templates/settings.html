@@ -2,34 +2,60 @@
 {% block content %}
 <h1>Settings</h1>
 <div class="grid g2">
-<div class="card"><h2 style="margin-top:0">Products</h2>
-  <p class="small muted">A product is a repository the factory works on. <b>software-factory</b> is the factory itself (self-hosting). <code>git_credential_id</code> selects which Databricks Git credential the sandbox uses to push (needs write access to the repo).</p>
-  {% for p in products %}
-  <form method="post" action="/products" class="card">
-    <div class="grid g2">
-      <div><label>ID</label><input type="text" name="id" value="{{ p.id }}" readonly></div>
+<div>
+  <div class="card"><h2 style="margin-top:0">Projects</h2>
+    <p class="small muted">A project owns requirements, work items and work orders and has one or more Git repositories. A work order clones its target repositories into one sandbox and opens one PR per repository on branch <code>wo/&lt;WO-id&gt;</code>. <code>git_credential_id</code> selects the Databricks Git credential the sandbox pushes with.</p>
+  </div>
+  {% for p in projects %}
+  <div class="card">
+    <h3 style="margin-top:0">{{ p.key }} · {{ p.name }} <span class="muted small">({{ p.id }})</span></h3>
+    <form method="post" action="/projects/{{ p.id }}" class="grid g3">
       <div><label>Name</label><input type="text" name="name" value="{{ p.name }}"></div>
-      <div><label>Repository URL</label><input type="text" name="repo_url" value="{{ p.repo_url }}"></div>
-      <div><label>Default branch</label><input type="text" name="default_branch" value="{{ p.default_branch }}"></div>
-      <div><label>Git credential id</label><input type="text" name="git_credential_id" value="{{ p.git_credential_id or '' }}"></div>
-    </div><p><button>Save</button></p></form>
+      <div><label>Omnigent project id</label><input type="text" name="omnigent_project_id" value="{{ p.omnigent_project_id or '' }}" placeholder="{{ settings.omnigent_project_id or '' }}"></div>
+      <div><label>Description</label><input type="text" name="description" value="{{ p.description or '' }}"></div>
+      <div><button>Save project</button></div>
+    </form>
+    <table><tr><th>Repository</th><th>Default branch</th><th>Git credential id</th><th></th></tr>
+    {% for r in p.repos %}<tr><form method="post" action="/projects/{{ p.id }}/repos/{{ r.id }}">
+      <td><b>{{ r.name }}</b><br><span class="small muted">{{ r.repo_url }}</span></td>
+      <td><input type="text" name="default_branch" value="{{ r.default_branch }}"></td>
+      <td><input type="text" name="git_credential_id" value="{{ r.git_credential_id or '' }}"></td>
+      <td class="actions"><button name="action" value="save">Save</button>{% if p.repos|length > 1 %}<button name="action" value="remove" class="danger">Remove</button>{% endif %}</td>
+    </form></tr>{% endfor %}</table>
+    <details><summary>Add repository</summary>
+      <form method="post" action="/projects/{{ p.id }}/repos" class="grid g3">
+        <div><label>Repository URL</label><input type="text" name="repo_url" placeholder="https://github.com/org/repo" required></div>
+        <div><label>Default branch</label><input type="text" name="default_branch" value="main"></div>
+        <div><label>Git credential id</label><input type="text" name="git_credential_id"></div>
+        <div><button class="primary">Add</button></div></form></details>
+  </div>
   {% endfor %}
-  <details><summary>Add product</summary>
-  <form method="post" action="/products"><div class="grid g2">
-    <div><label>ID</label><input type="text" name="id" required></div><div><label>Name</label><input type="text" name="name" required></div>
-    <div><label>Repository URL</label><input type="text" name="repo_url" required></div><div><label>Default branch</label><input type="text" name="default_branch" value="main"></div>
-    <div><label>Git credential id</label><input type="text" name="git_credential_id"></div></div><p><button class="primary">Add</button></p></form></details>
+  <div class="card"><h2 style="margin-top:0">New project</h2>
+    <form method="post" action="/projects"><div class="grid g3">
+      <div><label>ID (slug)</label><input type="text" name="id" placeholder="billing-app" required></div>
+      <div><label>Key (requirement prefix)</label><input type="text" name="key" placeholder="BILL" required></div>
+      <div><label>Name</label><input type="text" name="name" required></div>
+      <div><label>First repository URL</label><input type="text" name="repo_url" required></div>
+      <div><label>Default branch</label><input type="text" name="default_branch" value="main"></div>
+      <div><label>Git credential id</label><input type="text" name="git_credential_id"></div>
+      <div><label>Omnigent project id (optional)</label><input type="text" name="omnigent_project_id"></div>
+      <div><label>Description</label><input type="text" name="description"></div>
+    </div><p><button class="primary">Create project</button></p></form>
+  </div>
 </div>
 <div class="card"><h2 style="margin-top:0">Runtime</h2>
   <div class="kv small">
     <div>Identity</div><div>{{ actor.identity }} {{ '(user token present)' if actor.token else '(no user token)' }}</div>
+    <div>Selected project</div><div>{{ current or 'All projects' }}</div>
     <div>Lakebase schema</div><div>{{ settings.db_schema }}</div>
     <div>Lakebase endpoint</div><div>{{ settings.lakebase_endpoint or settings.pg_url and 'FACTORY_PG_URL' }}</div>
     <div>Omnigent API</div><div>{{ settings.omnigent_base }}</div>
-    <div>Omnigent project</div><div>{{ settings.omnigent_project_id or '—' }}</div>
+    <div>Default Omnigent project</div><div>{{ settings.omnigent_project_id or '—' }}</div>
     <div>Dispatch identity</div><div>{{ settings.dispatch_auth }}</div>
     <div>UC traceability</div><div>{{ settings.uc_schema }}</div>
     <div>Agent identities</div><div>{{ settings.agent_identities|join(', ') or '—' }}</div>
+    <div>Requirements MCP</div><div><code>/mcp</code> (read-only; register in Unity Gateway)</div>
+    <div>GitHub intake</div><div>issues labelled <code>factory</code> (polled by the reconcile job; signed webhook at <code>/api/webhooks/github</code>)</div>
     <div>Bootstrap</div><div class="mono">{{ bootstrap|tojson }}</div>
   </div>
 </div>

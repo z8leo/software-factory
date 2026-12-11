@@ -47,11 +47,11 @@ class FakeOmnigent:
                               "agent_name": "claude-native-ui", "harness": "claude-native", "create": kw}
         return self.sessions[sid]
 
-    def add_cel_policy(self, session_id, name, expression, reason):
-        self.calls.append(f"policy:{name}")
+    def add_policy(self, session_id, policy):
+        self.calls.append(f"policy:{policy['name']}")
         assert not self.messages.get(session_id), "policies must be attached before the first message"
-        self.policies.setdefault(session_id, []).append({"name": name, "expression": expression})
-        return {"id": name}
+        self.policies.setdefault(session_id, []).append(policy)
+        return {"id": policy["name"]}
 
     def send_message(self, session_id, text):
         self.calls.append("message")
@@ -61,30 +61,46 @@ class FakeOmnigent:
     def get_session(self, session_id):
         return self.sessions[session_id]
 
+    def finish(self, session_id, text, status="idle", cost=None):
+        """Simulate a session ending its turn with an assistant message."""
+        self.sessions[session_id].update(status=status, items=[
+            {"type": "message", "data": {"role": "assistant", "content": [{"type": "output_text", "text": text}]}}])
+        if cost is not None:
+            self.sessions[session_id]["total_cost_usd"] = cost
+
     def pull_requests(self, session_id):
         return self.prs.get(session_id, [])
 
 
 class FakeGitHub:
     def __init__(self) -> None:
-        self.prs: dict[str, dict] = {}       # branch → PR
+        self.prs: dict[str, dict] = {}       # branch (or "repo:branch") → PR
+        self.issues: dict[str, list[dict]] = {}  # repo url → issues
         self.files: dict[int, list[str]] = {}
         self.checks: dict[str, list[dict]] = {}
 
     def open_pr(self, branch: str, number: int, sha: str, body: str = "## Verification report\nall green",
-                files: list[str] | None = None) -> dict:
-        pr = {"html_url": f"https://github.com/z8leo/software-factory/pull/{number}", "number": number,
+                files: list[str] | None = None, repo: str = "z8leo/software-factory") -> dict:
+        pr = {"html_url": f"https://github.com/{repo}/pull/{number}", "number": number, "repo": repo,
               "state": "open", "draft": False, "merged_at": None, "body": body, "head": {"sha": sha, "ref": branch}}
-        self.prs[branch] = pr
+        self.prs[f"{repo}:{branch}"] = pr
         self.files[number] = files or ["controller/factory/x.py", "tests/test_x.py"]
         self.checks[sha] = [{"name": "tests", "status": "completed", "conclusion": "success"}]
         return pr
 
+    @staticmethod
+    def _slug(repo_url):
+        return "/".join(repo_url.rstrip("/").removesuffix(".git").split("/")[-2:])
+
     def find_pr(self, repo_url, branch):
-        return self.prs.get(branch)
+        return self.prs.get(f"{self._slug(repo_url)}:{branch}")
 
     def get_pr(self, repo_url, number):
-        return next((p for p in self.prs.values() if p["number"] == number), None)
+        return next((p for p in self.prs.values() if p["number"] == number and p["repo"] == self._slug(repo_url)),
+                    None)
+
+    def list_issues(self, repo_url, label):
+        return [i for i in self.issues.get(repo_url, []) if label in [lb["name"] for lb in i.get("labels", [])]]
 
     def pr_files(self, repo_url, number):
         return self.files.get(number, [])

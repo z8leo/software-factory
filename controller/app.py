@@ -5,6 +5,7 @@ Run locally:  FACTORY_PG_URL=postgresql://… uvicorn controller.app:app --reloa
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -19,7 +20,8 @@ from pydantic import BaseModel, ValidationError
 
 from .factory.config import load_settings
 from .factory.db import Database
-from .factory.github import GitHubClient
+from .factory.github import GitHubClient, verify_signature
+from .factory.mcp import handle as mcp_handle
 from .factory.omnigent import OmnigentClient, session_url
 from .factory.requirements import AcceptanceCriterion, RequirementIn, lint
 from .factory.service import Actor, Factory, FactoryError
@@ -111,7 +113,24 @@ def _back(url: str, msg: str | None = None, error: str | None = None) -> Redirec
     return RedirectResponse(url, status_code=303)
 
 
+def current_project(request: Request) -> str | None:
+    """REQ-FAC-111: the user's selected project (None = all projects), remembered per identity."""
+    if not hasattr(request.state, "current_project"):
+        request.state.current_project = factory().selected_project(actor_of(request).identity)
+    return request.state.current_project
+
+
+def follow_project(request: Request, project_id: str | None) -> None:
+    """AC5: opening an item of another project switches the selection to that project."""
+    if project_id and current_project(request) not in (None, project_id):
+        factory().select_project(actor_of(request).identity, project_id)
+        request.state.current_project = project_id
+
+
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
+    f = factory()
+    ctx.setdefault("projects", f.projects())
+    ctx.update(current=current_project(request))
     ctx.update(
         request=request, actor=actor_of(request), msg=request.query_params.get("msg"),
         error=request.query_params.get("error"), settings=settings, MAIN_LINE=[s.value for s in MAIN_LINE],
@@ -131,24 +150,30 @@ async def _factory_error(request: Request, exc: FactoryError):
 # ── pages ────────────────────────────────────────────────────────────────
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    f = factory()
-    return render(request, "index.html", dash=f.dashboard(), work_orders=f.work_orders()[:15],
-                  drafts=f.requirements(status="DRAFT"), events=f.events(limit=25))
+    f, cp = factory(), current_project(request)
+    return render(request, "index.html", dash=f.dashboard(cp), work_orders=f.work_orders(project_id=cp)[:15],
+                  drafts=f.requirements(cp, status="DRAFT"), events=f.events(limit=25, project_id=cp))
+
+
+@app.get("/projects/select")
+def project_select(request: Request, project: str = "", next: str = "/"):
+    factory().select_project(actor_of(request).identity, project or None)
+    return RedirectResponse(next if next.startswith("/") else "/", status_code=303)
 
 
 @app.get("/requirements", response_class=HTMLResponse)
 def requirements_page(request: Request, status: str | None = None):
     f = factory()
-    return render(request, "requirements.html", reqs=f.requirements(status=status or None), status=status,
-                  products=f.products())
+    return render(request, "requirements.html", reqs=f.requirements(current_project(request), status=status or None),
+                  status=status)
 
 
 @app.get("/requirements/new", response_class=HTMLResponse)
 def requirement_new(request: Request):
     f = factory()
     with f.db.tx() as conn:
-        next_id = f.next_requirement_id(conn)
-    return render(request, "requirement_form.html", req=None, next_id=next_id, products=f.products())
+        next_id = f.next_requirement_id_for(conn, current_project(request) or settings.self_product_id)
+    return render(request, "requirement_form.html", req=None, next_id=next_id)
 
 
 def _req_from_form(form) -> tuple[RequirementIn, str]:
@@ -163,7 +188,7 @@ def _req_from_form(form) -> tuple[RequirementIn, str]:
         depends_on=[d.strip() for d in (form.get("depends_on") or "").split(",") if d.strip()],
         source=form.get("source") or "factory UI",
     )
-    return req, form.get("product_id") or settings.self_product_id
+    return req, form.get("product_id") or form.get("project_id") or settings.self_product_id
 
 
 @app.post("/requirements")
@@ -179,7 +204,7 @@ async def requirement_save(request: Request):
 
 @app.get("/requirements/import", response_class=HTMLResponse)
 def requirement_import_page(request: Request):
-    return render(request, "import.html", products=factory().products())
+    return render(request, "import.html")
 
 
 @app.post("/requirements/import")
@@ -192,15 +217,16 @@ def requirement_import(request: Request, yaml_text: str = Form(...), product_id:
 
 
 @app.get("/requirements/export.yaml", response_class=PlainTextResponse)
-def requirement_export(product_id: str | None = None):
-    return factory().export_requirements(product_id or settings.self_product_id)
+def requirement_export(request: Request, project_id: str | None = None):
+    return factory().export_requirements(project_id or current_project(request) or settings.self_product_id)
 
 
 @app.get("/requirements/{req_id}", response_class=HTMLResponse)
 def requirement_page(request: Request, req_id: str):
     f = factory()
     trace = f.traceability(req_id)
-    return render(request, "requirement.html", req=trace["versions"][0], trace=trace, products=f.products())
+    follow_project(request, trace["versions"][0]["product_id"])
+    return render(request, "requirement.html", req=trace["versions"][0], trace=trace)
 
 
 @app.post("/requirements/{req_id}/approve")
@@ -212,9 +238,9 @@ def requirement_approve(request: Request, req_id: str, version: int = Form(...),
 
 @app.get("/work-items", response_class=HTMLResponse)
 def work_items_page(request: Request):
-    f = factory()
-    return render(request, "work_items.html", items=f.work_items(), products=f.products(),
-                  approved=[r for r in f.requirements() if r["approved_version"]])
+    f, cp = factory(), current_project(request)
+    return render(request, "work_items.html", items=f.work_items(cp),
+                  approved=[r for r in f.requirements(cp) if r["approved_version"]])
 
 
 @app.post("/work-items")
@@ -231,14 +257,17 @@ async def work_item_create(request: Request):
 def work_item_page(request: Request, wi_id: str):
     f = factory()
     wi = f.work_item(wi_id)
+    follow_project(request, wi["product_id"])
     wos = [w for w in f.work_orders() if w["work_item_id"] == wi_id]
     reqs = {r["id"]: r for r in f.requirements()}
-    return render(request, "work_item.html", wi=wi, wos=wos, reqs=reqs, events=f.events("work_item", wi_id))
+    return render(request, "work_item.html", wi=wi, wos=wos, reqs=reqs, events=f.events("work_item", wi_id),
+                  project=f.project(wi["product_id"]))
 
 
 @app.post("/work-items/{wi_id}/work-order")
-def work_order_create(request: Request, wi_id: str):
-    wo = factory().create_work_order(actor_of(request), wi_id)
+async def work_order_create(request: Request, wi_id: str):
+    form = await request.form()
+    wo = factory().create_work_order(actor_of(request), wi_id, repos=form.getlist("repos") or None)
     return _back(f"/work-orders/{wo}", msg=f"Created {wo} (DRAFT). Review the compiled spec, then approve it.")
 
 
@@ -250,13 +279,15 @@ def work_item_risk(request: Request, wi_id: str, tier: str = Form(...), reason: 
 
 @app.get("/work-orders", response_class=HTMLResponse)
 def work_orders_page(request: Request, status: str | None = None):
-    return render(request, "work_orders.html", wos=factory().work_orders(status or None), status=status,
-                  statuses=[s.value for s in WO])
+    return render(request, "work_orders.html", wos=factory().work_orders(status or None, current_project(request)),
+                  status=status, statuses=[s.value for s in WO])
 
 
 @app.get("/work-orders/{wo_id}", response_class=HTMLResponse)
 def work_order_page(request: Request, wo_id: str):
-    return render(request, "work_order.html", d=factory().work_order_detail(wo_id))
+    d = factory().work_order_detail(wo_id)
+    follow_project(request, d["work_order"]["product_id"])
+    return render(request, "work_order.html", d=d)
 
 
 @app.post("/work-orders/{wo_id}/{action}")
@@ -289,6 +320,7 @@ async def work_order_action(request: Request, wo_id: str, action: str):
         f.record_evidence(a, wo_id, [{
             "requirement_ref": form.get("requirement_ref") or None, "type": form["type"], "result": form["result"],
             "commit_sha": form.get("commit_sha") or None, "ci_run_url": form.get("ci_run_url") or None,
+            "repo": form.get("repo") or None,
             "details": {"comment": comment} if comment else {},
         }])
         msg = "Evidence recorded"
@@ -325,25 +357,64 @@ def reconcile_now(request: Request):
 
 @app.get("/events", response_class=HTMLResponse)
 def events_page(request: Request):
-    return render(request, "events.html", events=factory().events(limit=300))
+    return render(request, "events.html", events=factory().events(limit=300, project_id=current_project(request)))
+
+
+@app.get("/metrics", response_class=HTMLResponse)
+def metrics_page(request: Request):
+    return render(request, "metrics.html", m=factory().metrics(current_project(request)))
 
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request):
-    return render(request, "settings.html", products=factory().products(), bootstrap=_state.get("bootstrap"))
+    return render(request, "settings.html", bootstrap=_state.get("bootstrap"))
 
 
-@app.post("/products")
-def product_save(request: Request, id: str = Form(...), name: str = Form(...), repo_url: str = Form(...),
-                 default_branch: str = Form("main"), git_credential_id: str = Form("")):
-    factory().upsert_product(actor_of(request), id.strip(), name.strip(), repo_url.strip(), default_branch.strip(),
-                             int(git_credential_id) if git_credential_id.strip() else None)
-    return _back("/settings", msg=f"Saved product {id}")
+def _cred(v: str | None) -> int | None:
+    return int(v) if v and v.strip() else None
+
+
+@app.post("/projects")
+def project_create(request: Request, id: str = Form(...), key: str = Form(...), name: str = Form(...),
+                   repo_url: str = Form(...), default_branch: str = Form("main"), git_credential_id: str = Form(""),
+                   description: str = Form(""), omnigent_project_id: str = Form("")):
+    a = actor_of(request)
+    pid = factory().create_project(a, id.strip(), key.strip().upper(), name.strip(), repo_url, default_branch.strip(),
+                                   _cred(git_credential_id), description or None, omnigent_project_id.strip() or None)
+    factory().select_project(a.identity, pid)
+    return _back("/settings", msg=f"Created project {pid} and switched to it")
+
+
+@app.post("/projects/{project_id}")
+def project_update(request: Request, project_id: str, name: str = Form(...), description: str = Form(""),
+                   omnigent_project_id: str = Form("")):
+    factory().update_project(actor_of(request), project_id, name.strip(), description or None,
+                             omnigent_project_id.strip() or None)
+    return _back("/settings", msg=f"Saved {project_id}")
+
+
+@app.post("/projects/{project_id}/repos")
+def repo_add(request: Request, project_id: str, repo_url: str = Form(...), default_branch: str = Form("main"),
+             git_credential_id: str = Form("")):
+    r = factory().add_repo(actor_of(request), project_id, repo_url, default_branch.strip(), _cred(git_credential_id))
+    return _back("/settings", msg=f"Added {r['name']} to {project_id}")
+
+
+@app.post("/projects/{project_id}/repos/{repo_id}")
+def repo_update(request: Request, project_id: str, repo_id: int, default_branch: str = Form("main"),
+                git_credential_id: str = Form(""), action: str = Form("save")):
+    f, a = factory(), actor_of(request)
+    if action == "remove":
+        f.remove_repo(a, project_id, repo_id)
+        return _back("/settings", msg="Repository removed")
+    f.update_repo(a, project_id, repo_id, default_branch.strip(), _cred(git_credential_id))
+    return _back("/settings", msg="Repository saved")
 
 
 # ── JSON API (CI, GitHub checks, agents: read-only except evidence) ──────
 class EvidenceItem(BaseModel):
     requirement_ref: str | None = None
+    repo: str | None = None
     type: str
     result: str
     commit_sha: str | None = None
@@ -407,6 +478,38 @@ def api_monitor(request: Request, wo_id: str):
 def api_reconcile(request: Request):
     a = actor_of(request)
     return factory().reconcile(omnigent_for(a), a)
+
+
+@app.get("/api/metrics")
+def api_metrics(project_id: str | None = None):
+    return factory().metrics(project_id)
+
+
+@app.get("/api/projects")
+def api_projects():
+    return factory().projects()
+
+
+@app.post("/api/webhooks/github")
+async def github_webhook(request: Request):
+    """REQ-FAC-012: signed GitHub `issues` webhook → work item (label 'factory')."""
+    body = await request.body()
+    secret = os.getenv("FACTORY_GITHUB_WEBHOOK_SECRET", "")
+    if not verify_signature(secret, body, request.headers.get("x-hub-signature-256")):
+        return JSONResponse({"error": "invalid or missing signature"}, status_code=401)
+    if request.headers.get("x-github-event") != "issues":
+        return {"ignored": "not an issues event"}
+    payload = json.loads(body)
+    repo_url = (payload.get("repository") or {}).get("html_url") or ""
+    wi = factory().intake_github_issue(payload.get("issue") or {}, repo_url)
+    return {"work_item": wi}
+
+
+@app.post("/mcp")
+async def mcp(request: Request):
+    """REQ-FAC-100: read-only requirements MCP (JSON-RPC over streamable HTTP, JSON responses)."""
+    msg = await request.json()
+    return JSONResponse(mcp_handle(factory(), msg)) if "id" in msg else JSONResponse({}, status_code=202)
 
 
 @app.post("/api/lint")

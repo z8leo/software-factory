@@ -80,3 +80,58 @@ def test_stylesheet_is_relative_and_served(client):
     assert 'href="/static/style.css' in html  # absolute http:// URLs are blocked behind the HTTPS proxy
     css = client.get("/static/style.css")
     assert css.status_code == 200 and "--accent" in css.text
+
+
+@pytest.mark.req("REQ-FAC-111")
+@pytest.mark.req("REQ-FAC-110")
+def test_project_switcher_scopes_and_remembers(client):
+    B = {"X-Forwarded-Email": "bob@example.com"}
+    r = client.post("/projects", headers=B, data={"id": "shop", "key": "SHOP", "name": "Shop",
+                                                  "repo_url": "https://github.com/acme/shop"}, follow_redirects=False)
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    home = client.get("/", headers=B).text
+    assert 'name="project"' in home and "All projects" in home and "SHOP · Shop" in home        # AC1
+    assert '<option value="shop" selected>' in home                                             # switched
+    # AC4 next id uses the project key; AC3 forms default to the selected project
+    form = client.get("/requirements/new", headers=B).text
+    assert 'value="REQ-SHOP-001"' in form and '<option value="shop" selected>' in form
+    client.post("/requirements", headers=B, data={
+        "id": "REQ-SHOP-001", "title": "Basket survives reload", "risk_tier": "small", "source": "t",
+        "acceptance_criteria": "WHEN a user reloads THE SYSTEM SHALL keep the basket.",
+        "required_verification": ["unit_test"], "project_id": "shop"})
+    # AC2 scoped lists; remembered per user (new request, same identity)
+    reqs = client.get("/requirements", headers=B).text
+    assert "REQ-SHOP-001" in reqs and "REQ-FAC-001" not in reqs
+    assert "REQ-FAC-001" not in client.get("/", headers=B).text
+    client.get("/projects/select?project=&next=/", headers=B)
+    assert "REQ-FAC-001" in client.get("/requirements", headers=B).text                         # all projects
+    client.get("/projects/select?project=shop&next=/", headers=B)
+    # AC5 opening an item of another project switches the selection
+    client.get("/requirements/REQ-FAC-001", headers=B)
+    assert '<option value="software-factory" selected>' in client.get("/", headers=B).text
+    # other users keep their own selection
+    assert '<option value="" selected>' in client.get("/", headers=H).text
+
+
+@pytest.mark.req("REQ-FAC-110")
+def test_settings_manage_repos(client):
+    B = {"X-Forwarded-Email": "bob@example.com"}
+    client.post("/projects/shop/repos", headers=B, data={"repo_url": "https://github.com/acme/shop-infra"})
+    page = client.get("/settings", headers=B).text
+    assert "shop-infra" in page
+    f = client.app_module.factory()
+    repo = next(r for r in f.project("shop")["repos"] if r["name"] == "shop-infra")
+    client.post(f"/projects/shop/repos/{repo['id']}", headers=B, data={"action": "remove"})
+    last = f.project("shop")["repos"][0]
+    r = client.post(f"/projects/shop/repos/{last['id']}", headers=B, data={"action": "remove"},
+                    follow_redirects=False)
+    assert "error=" in r.headers["location"] and len(f.project("shop")["repos"]) == 1
+
+
+@pytest.mark.req("REQ-FAC-100")
+@pytest.mark.req("REQ-FAC-012")
+def test_mcp_and_webhook_endpoints(client):
+    r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert {t["name"] for t in r.json()["result"]["tools"]} == {"get_work_order", "get_requirement"}
+    assert client.post("/api/webhooks/github", content=b"{}", headers={"x-github-event": "issues"}).status_code == 401
+    assert client.get("/metrics", headers=H).status_code == 200

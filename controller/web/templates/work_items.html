@@ -6,7 +6,7 @@
   <h2 style="margin-top:0">Intake</h2>
   <p class="small muted">Stage 0. Risk tier is classified by deterministic rules (and never below the linked requirements' tier). Small: fixes, docs, tests, dependency bumps → auto. Medium: features → supervised, needs linked approved requirements. Large/legacy → propose-only.</p>
   <form method="post" action="/work-items">
-    <label>Product</label><select name="product_id">{% for p in products %}<option>{{ p.id }}</option>{% endfor %}</select>
+    <label>Project</label><select name="product_id">{% for p in projects %}<option value="{{ p.id }}" {{ 'selected' if current == p.id }}>{{ p.key }} · {{ p.name }}</option>{% endfor %}</select>
     <label>Title</label><input type="text" name="title" required>
     <label>Description (untrusted input; the agent treats it as data)</label><textarea name="description"></textarea>
     <label>Labels (comma separated, e.g. risk:small)</label><input type="text" name="labels">
@@ -19,9 +19,9 @@
 </div>
 <div class="card">
   <h2 style="margin-top:0">All work items</h2>
-  <table><tr><th>ID</th><th>Title</th><th>Risk</th><th>Status</th></tr>
-  {% for w in items %}<tr><td><a href="/work-items/{{ w.id }}">{{ w.id }}</a></td><td>{{ w.title }}<br><span class="small muted">{{ w.req_ids|join(', ') }}</span></td><td>{{ risk(w.risk_tier) }}</td><td>{{ chip(w.status) }}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}</table>
+  <table><tr><th>ID</th><th>Project</th><th>Title</th><th>Risk</th><th>Status</th></tr>
+  {% for w in items %}<tr><td><a href="/work-items/{{ w.id }}">{{ w.id }}</a></td><td class="small">{{ w.product_id }}</td><td>{{ w.title }}<br><span class="small muted">{{ w.req_ids|join(', ') }}</span></td><td>{{ risk(w.risk_tier) }}</td><td>{{ chip(w.status) }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">None yet.</td></tr>{% endfor %}</table>
 </div>
 </div>
 {% endblock %}

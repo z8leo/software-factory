@@ -52,9 +52,11 @@
     <div class="kv">
       <div>Work item</div><div><a href="/work-items/{{ d.work_item.id }}">{{ d.work_item.id }}</a> {{ d.work_item.title }}</div>
       <div>Pinned</div><div>{% for r in wo.req_refs %}<a href="/requirements/{{ r.split('@')[0] }}">{{ r }}</a> {% else %}— (small tier){% endfor %}</div>
-      <div>Branch</div><div class="mono">{{ wo.branch }}</div>
+      <div>Project</div><div>{{ wo.product_id }}</div>
+      <div>Repositories</div><div>{{ wo.repos|join(', ') }}</div>
+      <div>Branch</div><div class="mono">{{ wo.branch }} <span class="muted">(in every repository)</span></div>
       <div>Omnigent session</div><div>{% if wo.session_id %}<a href="{{ session_url(wo.session_id) }}" target="_blank">{{ wo.session_id }}</a>{% else %}—{% endif %}</div>
-      <div>Pull request</div><div>{% if wo.pr_url %}<a href="{{ wo.pr_url }}" target="_blank">{{ wo.pr_url }}</a>{% else %}—{% endif %}</div>
+      <div>Pull requests</div><div>{% for pr in wo.prs %}<a href="{{ pr.url }}" target="_blank">{{ pr.repo }}#{{ pr.number }}</a>{% if pr.merged %} <span class="chip s-MERGED">merged</span>{% endif %}<br>{% else %}{% if wo.pr_url %}<a href="{{ wo.pr_url }}" target="_blank">{{ wo.pr_url }}</a>{% else %}—{% endif %}{% endfor %}</div>
       <div>Policy hash</div><div class="mono">{{ wo.policy_hash }}</div>
       <div>Created</div><div>{{ wo.created_by }} {{ ts(wo.created_at) }}</div>
     </div>
@@ -67,6 +69,7 @@
     <details><summary>Record evidence manually</summary>
       <form method="post" action="/work-orders/{{ wo.id }}/evidence" class="grid g2">
         <div><label>Requirement</label><select name="requirement_ref"><option value="">(work-order output)</option>{% for r in wo.req_refs %}<option>{{ r }}</option>{% endfor %}</select></div>
+        <div><label>Repository</label><select name="repo"><option value="">(primary)</option>{% for r in wo.repos %}<option>{{ r }}</option>{% endfor %}</select></div>
         <div><label>Type</label><input type="text" name="type" placeholder="unit_test, manual_review, verification_report, …" required></div>
         <div><label>Result</label><select name="result"><option>pass</option><option>fail</option></select></div>
         <div><label>Commit SHA</label><input type="text" name="commit_sha" value="{{ g.head_sha or '' }}"></div>
@@ -76,9 +79,9 @@
       </form></details>
   </div>
   <div class="card"><h2 style="margin-top:0">Evidence</h2>
-    <table><tr><th>Type</th><th>Requirement</th><th>Result</th><th>Commit</th><th>By</th></tr>
-    {% for e in d.evidence %}<tr><td>{{ e.type }}</td><td class="small">{{ e.requirement_ref or '—' }}</td><td>{{ chip(e.result) }}</td><td class="mono">{{ (e.commit_sha or '')[:8] }}</td><td class="small">{{ e.reported_by }}<br>{{ ts(e.ts) }}{% if e.ci_run_url %} <a href="{{ e.ci_run_url }}">link</a>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="5" class="muted">none</td></tr>{% endfor %}</table></div>
+    <table><tr><th>Type</th><th>Repo</th><th>Requirement</th><th>Result</th><th>Commit</th><th>By</th></tr>
+    {% for e in d.evidence %}<tr><td>{{ e.type }}</td><td class="small">{{ e.repo or '' }}</td><td class="small">{{ e.requirement_ref or '—' }}</td><td>{{ chip(e.result) }}</td><td class="mono">{{ (e.commit_sha or '')[:8] }}</td><td class="small">{{ e.reported_by }}<br>{{ ts(e.ts) }}{% if e.ci_run_url %} <a href="{{ e.ci_run_url }}">link</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">none</td></tr>{% endfor %}</table></div>
   <div class="card"><h2 style="margin-top:0">Reviews & approvals</h2>
     <ul class="tight small">{% for r in d.reviews %}<li>{{ ts(r.ts) }} {{ r.reviewer }} ({{ r.reviewer_kind }}) — <b>{{ r.verdict }}</b> {{ r.comment or '' }}</li>{% endfor %}
     {% for a in d.approvals %}<li>{{ ts(a.ts) }} {{ a.subject_type }} approval by {{ a.approver }} — {{ a.decision }} {{ a.comment or '' }}</li>{% endfor %}
@@ -91,7 +94,7 @@
     <details><summary>First message to the builder agent</summary><pre>{{ wo.prompt }}</pre></details>
   </div>
   <div class="card"><h2 style="margin-top:0">Dispatches & agent runs</h2>
-    <ul class="tight small">{% for x in d.dispatches %}<li>{{ x.id }} {{ chip(x.status) }} attempt {{ x.attempts }} · key <span class="mono">{{ x.idempotency_key }}</span>{% if x.omnigent_session_id %} · session <a href="{{ session_url(x.omnigent_session_id) }}">{{ x.omnigent_session_id }}</a>{% endif %}{% if x.error %}<br><span class="warn">{{ x.error }}</span>{% endif %}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
+    <ul class="tight small">{% for x in d.dispatches %}<li>{{ x.id }} <b>{{ x.role }}</b> {{ chip(x.status) }}{% if x.session_cost_usd is not none %} · ${{ x.session_cost_usd }}{% endif %} attempt {{ x.attempts }} · key <span class="mono">{{ x.idempotency_key }}</span>{% if x.omnigent_session_id %} · session <a href="{{ session_url(x.omnigent_session_id) }}">{{ x.omnigent_session_id }}</a>{% endif %}{% if x.error %}<br><span class="warn">{{ x.error }}</span>{% endif %}</li>{% else %}<li class="muted">none</li>{% endfor %}</ul>
     <ul class="tight small">{% for r in d.runs %}<li>{{ r.role }} · {{ r.agent_name }} · {{ r.harness or '' }} · {{ r.status }} · run as <span class="mono">{{ r.run_as }}</span></li>{% endfor %}</ul></div>
   <div class="card"><h2 style="margin-top:0">History</h2>
     <ul class="tight small">{% for e in d.events %}<li>{{ ts(e.ts) }} <b>{{ e.kind }}</b> {% if e.to_status %}{{ e.from_status or '' }} → {{ e.to_status }}{% endif %} · {{ e.actor }} {% if e.payload %}<span class="mono muted">{{ e.payload|tojson }}</span>{% endif %}</li>{% endfor %}</ul></div>

@@ -16,12 +16,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
 import httpx
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from controller.factory.github import gate_commit_status
 
 
 def per_requirement(junit_path: str) -> dict[str, dict]:
@@ -69,12 +73,27 @@ def main() -> int:
         items.append({"requirement_ref": ref, "type": args.type, "result": "fail" if res["failed"] else "pass",
                       "commit_sha": args.sha, "ci_run_url": args.run_url,
                       "details": {"passed": res["passed"], "failed": res["failed"], "tests": res["tests"][:50]}})
-    if not items:
-        return 0
-    gate = httpx.post(f"{base}/api/work-orders/{wo_id}/evidence", json={"items": items}, headers=headers,
-                      timeout=30).raise_for_status().json()
+    if items:
+        gate = httpx.post(f"{base}/api/work-orders/{wo_id}/evidence", json={"items": items}, headers=headers,
+                          timeout=30).raise_for_status().json()
+    else:
+        gate = httpx.get(f"{base}/api/work-orders/{wo_id}/gate", headers=headers, timeout=30).raise_for_status().json()
     print(json.dumps(gate, indent=2))
+    report_status(gate, args.sha, args.run_url)
     return 0
+
+
+def report_status(gate: dict, sha: str, run_url: str | None) -> None:
+    """Publish the gate as commit status 'factory/evidence-gate' (make it a required check in branch protection)."""
+    token, repo = os.getenv("GITHUB_TOKEN"), os.getenv("GITHUB_REPOSITORY")
+    if not token or not repo:
+        print("GITHUB_TOKEN/GITHUB_REPOSITORY not set; not reporting a commit status")
+        return
+    body = {**gate_commit_status(gate), **({"target_url": run_url} if run_url else {})}
+    httpx.post(f"https://api.github.com/repos/{repo}/statuses/{sha}", json=body, timeout=30,
+               headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+               ).raise_for_status()
+    print(f"commit status {body['context']}: {body['state']}")
 
 
 if __name__ == "__main__":
